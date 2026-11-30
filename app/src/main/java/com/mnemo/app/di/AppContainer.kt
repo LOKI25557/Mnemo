@@ -3,6 +3,7 @@ package com.mnemo.app.di
 import android.content.Context
 import com.mnemo.connectors.adapter.PermissionAdapter
 import com.mnemo.connectors.calendar.AndroidCalendarConnector
+import com.mnemo.connectors.calls.AndroidCallLogConnector
 import com.mnemo.connectors.contacts.AndroidContactsConnector
 import com.mnemo.connectors.files.AndroidFilesConnector
 import com.mnemo.connectors.installedapps.AndroidInstalledAppsConnector
@@ -12,6 +13,7 @@ import com.mnemo.core.database.repository.RoomMemoryRepository
 import com.mnemo.core.database.security.DatabaseEncryptionKeyProvider
 import com.mnemo.core.database.security.KeystoreDatabaseEncryptionKeyProvider
 import com.mnemo.core.model.connector.CalendarConnector
+import com.mnemo.core.model.connector.CallLogConnector
 import com.mnemo.core.model.connector.ContactsConnector
 import com.mnemo.core.model.connector.FilesConnector
 import com.mnemo.core.model.connector.InstalledAppsConnector
@@ -33,9 +35,11 @@ import com.mnemo.intelligence.router.DefaultToolRouter
 import com.mnemo.intelligence.router.ToolRegistry
 import com.mnemo.intelligence.router.ToolRouter
 import com.mnemo.intelligence.tools.FindContactTool
+import com.mnemo.intelligence.tools.FindFilesTool
 import com.mnemo.intelligence.tools.OpenAppTool
 import com.mnemo.intelligence.tools.SearchMessagesTool
 import com.mnemo.intelligence.tools.UpcomingEventsTool
+import com.mnemo.intelligence.tools.ViewCallHistoryTool
 
 /**
  * Dependency injection container for Mnemo.
@@ -90,6 +94,10 @@ class AppContainer(private val context: Context) {
         AndroidContactsConnector(context)
     }
 
+    val callLogConnector: CallLogConnector by lazy {
+        AndroidCallLogConnector(context)
+    }
+
     val calendarConnector: CalendarConnector by lazy {
         AndroidCalendarConnector(context)
     }
@@ -118,9 +126,11 @@ class AppContainer(private val context: Context) {
     val toolRegistry: ToolRegistry by lazy {
         ToolRegistry().apply {
             register(FindContactTool(contactsConnector))
+            register(ViewCallHistoryTool(callLogConnector))
             register(UpcomingEventsTool(calendarConnector))
             register(OpenAppTool(installedAppsConnector))
             register(SearchMessagesTool(notificationsConnector))
+            register(FindFilesTool(filesConnector))
         }
     }
 
@@ -129,7 +139,11 @@ class AppContainer(private val context: Context) {
     }
 
     val retrievalOrchestrator: RetrievalOrchestrator by lazy {
-        RetrievalOrchestrator(memoryRepository)
+        RetrievalOrchestrator(
+            memoryRepository = memoryRepository,
+            parser = commandParser,
+            router = toolRouter
+        )
     }
 
     val assistantEngine: AssistantEngine by lazy {

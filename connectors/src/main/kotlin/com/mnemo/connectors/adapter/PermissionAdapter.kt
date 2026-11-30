@@ -22,6 +22,7 @@ class PermissionAdapter(
         return when (feature.lowercase()) {
             "contacts" -> listOf(android.Manifest.permission.READ_CONTACTS)
             "calendar" -> listOf(android.Manifest.permission.READ_CALENDAR)
+            "calls", "call_log", "calllog" -> listOf(android.Manifest.permission.READ_CALL_LOG)
             "voice" -> listOf(android.Manifest.permission.RECORD_AUDIO)
             else -> emptyList()
         }

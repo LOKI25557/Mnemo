@@ -9,5 +9,6 @@ enum class DataSourceType {
     CALENDAR,
     MESSAGE,
     FILE,
-    INSTALLED_APP
+    INSTALLED_APP,
+    CALL_LOG
 }
