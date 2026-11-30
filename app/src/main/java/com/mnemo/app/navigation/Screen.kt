@@ -15,6 +15,7 @@ sealed class Screen(val route: String) {
     object Chat : Screen("chat")
     object Memories : Screen("memories")
     object Diagnostics : Screen("diagnostics")
+    object VoiceTest : Screen("voice_test")
     object FeaturePlaceholder : Screen("feature/{featureName}") {
         fun createRoute(featureName: String) = "feature/$featureName"
     }
