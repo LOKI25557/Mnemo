@@ -11,6 +11,7 @@ enum class AssistantIntent {
     FIND_FILES,
     SUMMARIZE_TODAY,
     EXTRACT_COMMITMENTS,
+    SHOW_CALL_HISTORY,
     HELP,
     UNKNOWN
 }

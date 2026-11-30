@@ -32,6 +32,13 @@ class RuleBasedCommandParserTest {
     }
 
     @Test
+    fun testMeetingsTomorrowCommand() {
+        val cmd = parser.parse("What meetings do I have tomorrow?")
+        assertEquals(AssistantIntent.SHOW_CALENDAR_EVENTS, cmd.intent)
+        assertEquals("tomorrow", cmd.arguments["range"])
+    }
+
+    @Test
     fun testSearchMessagesCommand() {
         val cmd = parser.parse("Find the message where someone mentioned a meeting.")
         assertEquals(AssistantIntent.SEARCH_MESSAGES, cmd.intent)
@@ -63,6 +70,34 @@ class RuleBasedCommandParserTest {
     fun testExtractCommitmentsCommand() {
         val cmd = parser.parse("What commitments did I make this week?")
         assertEquals(AssistantIntent.EXTRACT_COMMITMENTS, cmd.intent)
+    }
+
+    @Test
+    fun testCallHistoryCommand() {
+        val cmd = parser.parse("Show my missed calls yesterday.")
+        assertEquals(AssistantIntent.SHOW_CALL_HISTORY, cmd.intent)
+        assertEquals("missed", cmd.arguments["type"])
+    }
+
+    @Test
+    fun testCompoundContactAndCallCommand() {
+        val cmd = parser.parse("Find Rahul's number and show me when I last spoke to him")
+        assertEquals(AssistantIntent.FIND_CONTACT, cmd.intent)
+        assertTrue(cmd.secondaryIntents.contains(AssistantIntent.SHOW_CALL_HISTORY))
+        assertEquals("Rahul", cmd.arguments["query"])
+    }
+
+    @Test
+    fun testNotificationSearchCommand() {
+        val cmd = parser.parse("What notifications did I receive today?")
+        assertEquals(AssistantIntent.SEARCH_MESSAGES, cmd.intent)
+    }
+
+    @Test
+    fun testPdfDiscoveryCommand() {
+        val cmd = parser.parse("Find the PDF containing assignment details")
+        assertEquals(AssistantIntent.FIND_FILES, cmd.intent)
+        assertEquals("pdf", cmd.arguments["extension"])
     }
 
     @Test
