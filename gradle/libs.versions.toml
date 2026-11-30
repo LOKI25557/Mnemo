@@ -9,6 +9,8 @@ androidxComposeBom = "2024.11.00"
 androidxNavigation = "2.8.4"
 coroutines = "1.9.0"
 room = "2.6.1"
+vosk = "0.3.47"
+jna = "5.13.0"
 sqlcipher = "4.6.1"
 sqlite = "2.4.0"
 securityCrypto = "1.1.0-alpha06"
@@ -57,6 +59,10 @@ androidx-sqlite-ktx = { module = "androidx.sqlite:sqlite-ktx", version.ref = "sq
 # Security & Biometric
 androidx-security-crypto = { module = "androidx.security:security-crypto", version.ref = "securityCrypto" }
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
+
+# Offline Voice (STT)
+vosk-android = { module = "com.alphacephei:vosk-android", version.ref = "vosk" }
+jna-aar = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 
 # WorkManager
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }

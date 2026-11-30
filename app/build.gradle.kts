@@ -100,6 +100,10 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.biometric)
 
+    // Offline Voice & Speech Recognition (Vosk)
+    implementation(libs.vosk.android)
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+
     // Room
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

@@ -21,5 +21,6 @@ subprojects {
 
 allprojects {
     val moduleName = if (path == ":") "root" else path.replace(':', '_').trim('_')
-    layout.buildDirectory.set(file("C:/Users/Lokesh/AppData/Local/MnemoBuild/$moduleName"))
+    val localAppData = System.getenv("LOCALAPPDATA") ?: "${System.getProperty("user.home")}/AppData/Local"
+    layout.buildDirectory.set(file("$localAppData/MnemoBuild/$moduleName"))
 }
