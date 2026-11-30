@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.mnemo.app.feature.chat.ChatViewModel
 import com.mnemo.app.feature.memory.MemoriesViewModel
+import com.mnemo.app.feature.voice.ui.VoiceTestViewModel
 import com.mnemo.app.ui.home.HomeViewModel
 
 class MnemoViewModelFactory(
@@ -27,6 +28,12 @@ class MnemoViewModelFactory(
             modelClass.isAssignableFrom(HomeViewModel::class.java) -> {
                 HomeViewModel(
                     memoryRepository = container.memoryRepository
+                ) as T
+            }
+            modelClass.isAssignableFrom(VoiceTestViewModel::class.java) -> {
+                VoiceTestViewModel(
+                    voiceManager = container.voiceManager,
+                    context = container.context
                 ) as T
             }
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

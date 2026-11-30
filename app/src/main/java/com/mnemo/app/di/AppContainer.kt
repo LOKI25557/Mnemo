@@ -1,6 +1,7 @@
 package com.mnemo.app.di
 
 import android.content.Context
+import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.connectors.adapter.PermissionAdapter
 import com.mnemo.connectors.calendar.AndroidCalendarConnector
 import com.mnemo.connectors.calls.AndroidCallLogConnector
@@ -46,7 +47,7 @@ import com.mnemo.intelligence.tools.ViewCallHistoryTool
  * Supplies singletons and instantiated dependencies across presentation and feature layers.
  * Follows Clean Architecture and inversion of control principles.
  */
-class AppContainer(private val context: Context) {
+class AppContainer(val context: Context) {
 
     // 2. Security Layer (Nikhi)
     val keyStoreProvider: KeyStoreProvider by lazy {
@@ -148,5 +149,10 @@ class AppContainer(private val context: Context) {
 
     val assistantEngine: AssistantEngine by lazy {
         AssistantEngine(commandParser, toolRouter, retrievalOrchestrator)
+    }
+
+    // 5. Offline Voice Subsystem (Pravee - Phase 1)
+    val voiceManager: VoiceManager by lazy {
+        VoiceManager(context)
     }
 }
