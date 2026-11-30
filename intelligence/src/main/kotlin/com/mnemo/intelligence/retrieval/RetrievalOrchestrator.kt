@@ -57,6 +57,21 @@ class RetrievalOrchestrator(
 
         // 3. General local memory retrieval and fuzzy ranking
         val rankedItems = retrieveAndRank(cleanQuery)
+
+        // 4. Contact fallback if memory search produced zero results
+        if (rankedItems.isEmpty() && router != null && command.intent == AssistantIntent.UNKNOWN) {
+            val fallbackContactCmd = AssistantCommand(
+                rawQuery = cleanQuery,
+                intent = AssistantIntent.FIND_CONTACT,
+                arguments = mapOf("query" to cleanQuery),
+                confidenceScore = 0.5f
+            )
+            val fallbackResult = router.routeAndExecute(fallbackContactCmd)
+            if (fallbackResult.isSuccess && fallbackResult.sources.isNotEmpty()) {
+                return fallbackResult
+            }
+        }
+
         return buildSourceLinkedAnswer(cleanQuery, rankedItems)
     }
 

@@ -1,6 +1,9 @@
 package com.mnemo.app.di
 
 import android.content.Context
+import com.mnemo.app.feature.bubble.BubbleOverlayController
+import com.mnemo.app.feature.bubble.DefaultBubbleOverlayController
+import com.mnemo.app.feature.bubble.OverlayPermissionManager
 import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.connectors.adapter.PermissionAdapter
 import com.mnemo.connectors.calendar.AndroidCalendarConnector
@@ -154,5 +157,14 @@ class AppContainer(val context: Context) {
     // 5. Offline Voice Subsystem (Pravee - Phase 1)
     val voiceManager: VoiceManager by lazy {
         VoiceManager(context)
+    }
+
+    // 6. Floating Assistant Overlay (Loki)
+    val overlayPermissionManager: OverlayPermissionManager by lazy {
+        OverlayPermissionManager(context)
+    }
+
+    val bubbleOverlayController: BubbleOverlayController by lazy {
+        DefaultBubbleOverlayController(context, overlayPermissionManager)
     }
 }

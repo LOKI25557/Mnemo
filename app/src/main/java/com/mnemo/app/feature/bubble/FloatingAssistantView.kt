@@ -1,0 +1,618 @@
+package com.mnemo.app.feature.bubble
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mnemo.app.ui.theme.Emerald500
+import com.mnemo.app.ui.theme.Indigo500
+import com.mnemo.app.ui.theme.MnemoTheme
+import com.mnemo.app.ui.theme.Sky400
+import com.mnemo.core.model.DataSourceType
+import com.mnemo.core.model.SourceReference
+
+/**
+ * Root Composable for the floating assistant overlay.
+ * Renders either the compact collapsed bubble or the expanded assistant dialog.
+ */
+@Composable
+fun FloatingAssistantOverlay(
+    uiState: FloatingAssistantUiState,
+    onBubbleClick: () -> Unit,
+    onMinimizeClick: () -> Unit,
+    onCloseClick: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSendQuery: (String) -> Unit
+) {
+    MnemoTheme(darkTheme = true) {
+        if (!uiState.isExpanded) {
+            FloatingBubbleView(onClick = onBubbleClick)
+        } else {
+            ExpandedAssistantPanel(
+                uiState = uiState,
+                onMinimizeClick = onMinimizeClick,
+                onCloseClick = onCloseClick,
+                onQueryChange = onQueryChange,
+                onSendQuery = onSendQuery
+            )
+        }
+    }
+}
+
+/**
+ * Minimalist, rounded circular floating bubble with subtle elevation and shadow.
+ */
+@Composable
+fun FloatingBubbleView(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val gradientBrush = Brush.linearGradient(
+        colors = listOf(
+            Indigo500,
+            Sky400
+        )
+    )
+
+    Box(
+        modifier = modifier
+            .size(60.dp)
+            .shadow(elevation = 10.dp, shape = CircleShape)
+            .clip(CircleShape)
+            .background(gradientBrush),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.Shield,
+            contentDescription = "Mnemo Assistant",
+            tint = Color.White,
+            modifier = Modifier.size(30.dp)
+        )
+
+        // Pulsing green offline indicator dot
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 8.dp, end = 8.dp)
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(Emerald500)
+        )
+    }
+}
+
+/**
+ * Compact, modern floating dialog panel rendered above third-party applications.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ExpandedAssistantPanel(
+    uiState: FloatingAssistantUiState,
+    onMinimizeClick: () -> Unit,
+    onCloseClick: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSendQuery: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scrollState = rememberScrollState()
+
+    Surface(
+        modifier = modifier
+            .widthIn(max = 380.dp)
+            .fillMaxWidth()
+            .heightIn(min = 200.dp, max = 500.dp)
+            .shadow(elevation = 16.dp, shape = RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(16.dp)
+                .heightIn(min = 200.dp, max = 500.dp)
+        ) {
+            // Header: Branding, status, minimize and close actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Indigo500.copy(alpha = 0.15f),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = Sky400,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Mnemo",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Emerald500)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Offline • On-Device",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Emerald500
+                            )
+                        }
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onMinimizeClick,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Minimize to bubble",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    IconButton(
+                        onClick = onCloseClick,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close floating assistant",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Body: Scrollable message conversation area
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 80.dp, max = 320.dp)
+                    .fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(scrollState)
+                ) {
+                    if (!uiState.hasResult && !uiState.isLoading) {
+                        // Initial Greeting & Suggestions
+                        InitialGreetingCard(onSuggestionClick = { onSendQuery(it) })
+                    }
+
+                    // Display last submitted query
+                    uiState.lastSubmittedQuery?.let { query ->
+                        UserQueryBubble(query = query)
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    // Loading State
+                    if (uiState.isLoading) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = Sky400
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Consulting local memory...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Response Result
+                    uiState.responseMessage?.let { message ->
+                        AssistantResponseCard(
+                            message = message,
+                            requiresConfirmation = uiState.requiresConfirmation
+                        )
+                    }
+
+                    // Error Message
+                    uiState.error?.let { err ->
+                        ErrorResponseCard(error = err)
+                    }
+
+                    // Source References Provenance
+                    if (uiState.sources.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Verified Local Sources:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            uiState.sources.forEach { source ->
+                                SourceChip(
+                                    source = source,
+                                    onClick = {
+                                        if (source.sourceUri.isNotBlank()) {
+                                            try {
+                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(source.sourceUri)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                context.startActivity(intent)
+                                            } catch (e: Exception) {
+                                                Toast.makeText(context, "Cannot open: ${source.title}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Bottom Input Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = uiState.queryInput,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier.weight(1f),
+                    placeholder = {
+                        Text(
+                            text = "Ask Mnemo...",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Sky400,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    maxLines = 3,
+                    singleLine = false,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (uiState.queryInput.isNotBlank() && !uiState.isLoading) {
+                                onSendQuery(uiState.queryInput)
+                            }
+                        }
+                    )
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Microphone voice integration action
+                IconButton(
+                    onClick = {
+                        try {
+                            val speechIntent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak to Mnemo...")
+                                putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(speechIntent)
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                context,
+                                "Voice input: Please dictate your query",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = "Voice Input",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                // Send Button
+                IconButton(
+                    onClick = {
+                        if (uiState.queryInput.isNotBlank() && !uiState.isLoading) {
+                            onSendQuery(uiState.queryInput)
+                        }
+                    },
+                    enabled = uiState.queryInput.isNotBlank() && !uiState.isLoading,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Sky400,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Send Query",
+                        tint = if (uiState.queryInput.isNotBlank() && !uiState.isLoading) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InitialGreetingCard(
+    onSuggestionClick: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+    ) {
+        Text(
+            text = "Your Private Assistant",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Ask about contacts, calls, meetings, or offline files without leaving your current app.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+
+        val suggestions = listOf(
+            "Find Rahul's phone number",
+            "What meetings do I have today?",
+            "Show recent missed calls"
+        )
+
+        suggestions.forEach { suggestion ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp)
+                    .clickable { onSuggestionClick(suggestion) }
+            ) {
+                Text(
+                    text = "• $suggestion",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserQueryBubble(query: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
+            color = Indigo500.copy(alpha = 0.25f),
+            border = BorderStroke(1.dp, Indigo500.copy(alpha = 0.4f))
+        ) {
+            Text(
+                text = query,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantResponseCard(
+    message: String,
+    requiresConfirmation: Boolean
+) {
+    val borderColor = if (requiresConfirmation) Color(0xFFF59E0B) else Sky400.copy(alpha = 0.3f)
+    val bgColor = if (requiresConfirmation) Color(0xFFF59E0B).copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+
+    Surface(
+        shape = RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            if (requiresConfirmation) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = Color(0xFFF59E0B),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Clarification Requested",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF59E0B)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                lineHeight = 20.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ErrorResponseCard(error: com.mnemo.core.model.AssistantError) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.2f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = error.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+            error.requiredPermission?.let { perm ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Requires permission: $perm",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceChip(
+    source: SourceReference,
+    onClick: () -> Unit
+) {
+    val (icon, color) = when (source.sourceType) {
+        DataSourceType.CONTACT -> Icons.Default.Contacts to Indigo500
+        DataSourceType.CALENDAR -> Icons.Default.CalendarMonth to Emerald500
+        DataSourceType.CALL_LOG -> Icons.Default.Phone to Color(0xFF06B6D4)
+        DataSourceType.MESSAGE -> Icons.Default.Message to Color(0xFFA855F7)
+        DataSourceType.FILE -> Icons.Default.Folder to Color(0xFFF59E0B)
+        DataSourceType.INSTALLED_APP -> Icons.Default.PhoneAndroid to Sky400
+    }
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = color.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.35f)),
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(13.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = source.title.take(24),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}

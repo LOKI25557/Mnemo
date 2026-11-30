@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -14,6 +15,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -120,5 +123,49 @@ class HomeViewModelTest {
 
         assertEquals(0, viewModel.uiState.value.totalMemoriesCount)
         assertEquals(0, viewModel.uiState.value.recentMemories.size)
+    }
+
+    class FakeBubbleOverlayController(
+        var isVisible: Boolean = false
+    ) : com.mnemo.app.feature.bubble.BubbleOverlayController {
+        val visibleFlow = MutableStateFlow(isVisible)
+
+        override fun showOverlay(): Boolean {
+            isVisible = true
+            visibleFlow.value = true
+            return true
+        }
+
+        override fun hideOverlay() {
+            isVisible = false
+            visibleFlow.value = false
+        }
+
+        override fun isOverlayVisible(): Boolean = isVisible
+        override fun observeOverlayVisible(): StateFlow<Boolean> = visibleFlow
+    }
+
+    @Test
+    fun testToggleFloatingBubbleWhenNoPermissionReturnsFalse() = runTest(testDispatcher) {
+        // Without overlay controller & permission, toggle should return false when enabling
+        val result = viewModel.toggleFloatingBubble(enable = true)
+        assertFalse(result)
+        assertFalse(viewModel.uiState.value.isFloatingBubbleActive)
+    }
+
+    @Test
+    fun testToggleFloatingBubbleWithController() = runTest(testDispatcher) {
+        val fakeController = FakeBubbleOverlayController(isVisible = false)
+        val vm = HomeViewModel(
+            memoryRepository = fakeRepository,
+            overlayController = fakeController,
+            permissionManager = null
+        )
+        advanceUntilIdle()
+
+        // Toggle off explicitly
+        val disabled = vm.toggleFloatingBubble(enable = false)
+        assertTrue(disabled)
+        assertFalse(vm.uiState.value.isFloatingBubbleActive)
     }
 }

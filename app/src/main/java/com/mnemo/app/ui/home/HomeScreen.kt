@@ -1,5 +1,6 @@
 package com.mnemo.app.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -72,15 +75,22 @@ fun HomeScreen(
     onNavigateToChat: () -> Unit,
     onNavigateToMemories: () -> Unit,
     onNavigateToDiagnostics: () -> Unit,
+<<<<<<< HEAD
+    onDeleteRecentMemory: (String) -> Unit = {},
+    onToggleFloatingBubble: (Boolean) -> Unit = {},
+    onRequestOverlayPermission: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {}
+=======
     onNavigateToVoiceTest: () -> Unit = {},
     onDeleteRecentMemory: (String) -> Unit = {}
+>>>>>>> origin/dev
 ) {
     val features = listOf(
         FeatureCardItem(
             title = "Assistant Chat",
             description = "Natural language queries, intent routing, and source-verified answers on local device data.",
             icon = Icons.Default.Assistant,
-            tag = "Phase 1: Loki & Pravee",
+            tag = "On-Device AI",
             accentColor = Sky400,
             destination = "chat"
         ),
@@ -88,7 +98,7 @@ fun HomeScreen(
             title = "Encrypted Memories",
             description = "Explore indexed memories, add new items, or search full-text across encrypted records.",
             icon = Icons.Default.Psychology,
-            tag = "Phase 1: Nikhi & Pravee",
+            tag = "Encrypted DB",
             accentColor = Emerald500,
             destination = "memories"
         ),
@@ -104,7 +114,7 @@ fun HomeScreen(
             title = "Contacts Integration",
             description = "Ask questions like \"Find Rahul's phone number\" with zero network transmission.",
             icon = Icons.Default.Contacts,
-            tag = "Phase 1: Dadu",
+            tag = "Contacts",
             accentColor = Indigo500,
             destination = "chat"
         ),
@@ -112,7 +122,7 @@ fun HomeScreen(
             title = "Calendar Schedule",
             description = "Ask \"What is on my schedule today?\" to inspect upcoming events completely offline.",
             icon = Icons.Default.CalendarMonth,
-            tag = "Phase 1: Dadu",
+            tag = "Calendar",
             accentColor = Emerald500,
             destination = "chat"
         ),
@@ -120,7 +130,7 @@ fun HomeScreen(
             title = "Notifications & Messages",
             description = "Query local notifications and messages without any cloud telemetry.",
             icon = Icons.Default.Message,
-            tag = "Phase 1: Dadu",
+            tag = "Messages",
             accentColor = Color(0xFFA855F7),
             destination = "chat"
         ),
@@ -128,7 +138,7 @@ fun HomeScreen(
             title = "Offline Documents & Files",
             description = "Search local files and PDFs without cloud processing.",
             icon = Icons.Default.Folder,
-            tag = "Phase 1: Dadu",
+            tag = "Documents",
             accentColor = Color(0xFFF59E0B),
             destination = "chat"
         ),
@@ -220,6 +230,17 @@ fun HomeScreen(
                 )
             }
 
+            // Floating Assistant Overlay Control Card
+            item {
+                FloatingAssistantCard(
+                    isActive = uiState.isFloatingBubbleActive,
+                    hasPermission = uiState.hasOverlayPermission,
+                    onToggle = onToggleFloatingBubble,
+                    onRequestPermission = onRequestOverlayPermission,
+                    onOpenAppSettings = onOpenAppSettings
+                )
+            }
+
             // Recent memories preview if any exist
             if (uiState.recentMemories.isNotEmpty()) {
                 item {
@@ -278,6 +299,119 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 TeamRosterCard()
                 Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingAssistantCard(
+    isActive: Boolean,
+    hasPermission: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onRequestPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, if (isActive) Sky400.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isActive) Sky400.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Assistant,
+                                contentDescription = null,
+                                tint = if (isActive) Sky400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column {
+                        Text(
+                            text = "Floating Assistant Bubble",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isActive) "Active above other apps" else if (!hasPermission) "Overlay permission required" else "Ready to enable",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isActive) Emerald500 else if (!hasPermission) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (hasPermission) {
+                    Switch(
+                        checked = isActive,
+                        onCheckedChange = onToggle,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Sky400
+                        )
+                    )
+                } else {
+                    Button(
+                        onClick = onRequestPermission,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Grant", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Keep Mnemo accessible while using other applications. Tap the bubble anytime to query your contacts, calls, meetings, or notes offline.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (!hasPermission) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFF59E0B).copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Android 13+ Note: If system says 'App was denied access', go to App Info > tap ⋮ (three dots) > 'Allow restricted settings', then enable the switch.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = onOpenAppSettings,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text("Open App Info", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
             }
         }
     }

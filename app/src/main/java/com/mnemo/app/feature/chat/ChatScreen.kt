@@ -1,5 +1,11 @@
 package com.mnemo.app.feature.chat
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mnemo.app.feature.chat.components.LoadingBubble
@@ -65,8 +72,35 @@ fun ChatScreen(
     onClearError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     var showAddMemoryDialog by remember { mutableStateOf(false) }
+
+    val speechRecognizerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spokenText = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!spokenText.isNullOrBlank()) {
+                onInputTextChanged(spokenText)
+            }
+        }
+    }
+
+    val onVoiceInput = {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Mnemo...")
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
+            speechRecognizerLauncher.launch(intent)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Voice speech recognition unavailable", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // Auto-scroll to latest message
     LaunchedEffect(uiState.messages.size, uiState.isLoading) {
@@ -84,22 +118,22 @@ fun ChatScreen(
                         Surface(
                             shape = CircleShape,
                             color = Sky400.copy(alpha = 0.15f),
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(34.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Assistant,
                                     contentDescription = null,
                                     tint = Sky400,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = "Assistant",
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -108,7 +142,7 @@ fun ChatScreen(
                                         .size(6.dp)
                                         .background(Emerald500, CircleShape)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = "On-Device • Offline",
                                     style = MaterialTheme.typography.labelSmall,
@@ -135,7 +169,7 @@ fun ChatScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         },
@@ -145,6 +179,7 @@ fun ChatScreen(
                 onInputTextChanged = onInputTextChanged,
                 onSendMessage = onSendMessage,
                 onOpenAddMemoryDialog = { showAddMemoryDialog = true },
+                onVoiceInputClick = onVoiceInput,
                 isLoading = uiState.isLoading,
                 modifier = Modifier.imePadding()
             )
