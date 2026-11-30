@@ -134,18 +134,21 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 8. Contact lookup: "Find Rahul's number", "Do I have a contact named Rhaul?", "Who is Rahul"
-        if (lower.contains("phone number") || lower.contains("contact") || lower.contains("who is") ||
-            (lower.startsWith("find") && (lower.contains("'s") || lower.contains("number")))) {
-            val name = extractContactName(lower)
-            val entities = if (name != null) {
-                listOf(EntityMatch(name = "person_name", value = name, confidence = 0.9f))
-            } else emptyList()
+        // 8. Contact lookup: "Find Rahul's number", "get dadu number", "Do I have a contact named Rhaul?", "Who is Rahul", "call dadu"
+        val contactName = extractContactName(lower)
+        val hasExplicitContactWord = lower.contains("phone") || lower.contains("contact") ||
+            lower.contains("who is") || lower.startsWith("who's") ||
+            lower.startsWith("call ") || lower.startsWith("dial ") ||
+            (lower.contains("number") && !lower.contains("calculator") && !lower.contains("file")) ||
+            (lower.startsWith("find") && (lower.contains("'s") || lower.contains("number") || lower.contains("phone"))) ||
+            (lower.startsWith("get") && (lower.contains("number") || lower.contains("phone") || lower.contains("contact")))
 
+        if (contactName != null && (hasExplicitContactWord || contactName.split(" ").size <= 2)) {
+            val entities = listOf(EntityMatch(name = "person_name", value = contactName, confidence = 0.95f))
             return AssistantCommand(
                 rawQuery = rawQuery,
                 intent = AssistantIntent.FIND_CONTACT,
-                arguments = mapOf("query" to (name ?: "")),
+                arguments = mapOf("query" to contactName),
                 confidenceScore = 0.95f,
                 entities = entities
             )
@@ -180,12 +183,15 @@ class RuleBasedCommandParser {
     }
 
     private fun tryParseCompoundQuery(rawQuery: String, lower: String): AssistantCommand? {
+        val parts = lower.split(Regex("""\s+(?:and|also)\s+"""))
         val hasContactIntent = lower.contains("number") || lower.contains("contact") || lower.contains("phone")
         val hasCallIntent = lower.contains("spoke") || lower.contains("call") || lower.contains("talked")
         val hasCalendarIntent = lower.contains("meeting") || lower.contains("schedule") || lower.contains("event")
 
         if (hasContactIntent && hasCallIntent) {
-            val contactName = extractContactName(lower) ?: extractCallTarget(lower)
+            val contactName = parts.firstNotNullOfOrNull { extractContactName(it) }
+                ?: extractContactName(lower)
+                ?: extractCallTarget(lower)
             val entities = if (contactName != null) {
                 listOf(EntityMatch("contact", contactName, 0.9f))
             } else emptyList()
@@ -201,7 +207,7 @@ class RuleBasedCommandParser {
         }
 
         if (hasContactIntent && hasCalendarIntent) {
-            val contactName = extractContactName(lower)
+            val contactName = parts.firstNotNullOfOrNull { extractContactName(it) } ?: extractContactName(lower)
             return AssistantCommand(
                 rawQuery = rawQuery,
                 intent = AssistantIntent.FIND_CONTACT,
@@ -215,21 +221,72 @@ class RuleBasedCommandParser {
     }
 
     private fun extractContactName(query: String): String? {
-        // Pattern 1: "Do I have a contact named Rhaul?"
-        val namedRegex = Regex("""(?:contact named|named)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)""")
-        val namedMatch = namedRegex.find(query)
-        val candidate = namedMatch?.groupValues?.getOrNull(1)?.trim()?.trimEnd('.', '!', '?')
-        if (candidate != null && isValidName(candidate)) return capitalizeWords(candidate)
+        val lower = query.lowercase(Locale.ROOT).trim().trimEnd('.', '!', '?')
 
-        // Pattern 2: "Find Rahul's phone number", "Find Rahul's number"
-        val regex = Regex("""(?:find|who is|call|phone number of|contact for|for|show)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)(?:'s|\s+phone|\s+number)?""")
-        val match = regex.find(query)
-        val extracted = match?.groupValues?.getOrNull(1)?.trim()?.trimEnd('.', '!', '?')
-        return if (extracted == null || !isValidName(extracted)) {
-            null
-        } else {
-            capitalizeWords(extracted)
+        // Strategy 1: Explicit patterns like "contact named X", "number of X", "phone for X", "call X", "who is X"
+        val explicitPatterns = listOf(
+            Regex("""(?:contact named|named)\s+([A-Za-z0-9_'\s]+)"""),
+            Regex("""(?:find|get|show|fetch)\s+([A-Za-z0-9_]+)(?:'s|\s+phone|\s+number)"""),
+            Regex("""(?:phone number of|mobile number of|number of|contact of|details of|info of)\s+([A-Za-z0-9_'\s]+)"""),
+            Regex("""(?:phone number for|mobile number for|number for|contact for)\s+([A-Za-z0-9_'\s]+)"""),
+            Regex("""(?:who is|who's|who is a)\s+([A-Za-z0-9_'\s]+)"""),
+            Regex("""(?:call|dial)\s+([A-Za-z0-9_'\s]+)""")
+        )
+
+        for (pattern in explicitPatterns) {
+            val match = pattern.find(lower)
+            val candidate = match?.groupValues?.getOrNull(1)?.trim()?.trimEnd('.', '!', '?')
+            if (candidate != null && isValidName(candidate)) {
+                return capitalizeWords(candidate)
+            }
         }
+
+        // Strategy 2: Strip conversational prefixes and contact suffixes
+        var cleaned = lower
+        val prefixes = listOf(
+            "can you please find", "can you find", "could you find",
+            "do i have a contact named", "do i have contact for", "do i have a contact for",
+            "do i have", "have i got",
+            "what is the phone number of", "what is the number of", "what is the contact of",
+            "what is", "what's", "whats", "where is",
+            "give me the number of", "give me the contact of", "give me the phone of",
+            "give me", "give",
+            "show me the number of", "show me", "show",
+            "tell me the number of", "tell me", "tell",
+            "find me", "find",
+            "search for", "search",
+            "get me", "get",
+            "look up", "lookup", "fetch", "check"
+        )
+
+        for (prefix in prefixes) {
+            if (cleaned.startsWith("$prefix ")) {
+                cleaned = cleaned.removePrefix("$prefix ").trim()
+                break
+            }
+        }
+
+        val suffixes = listOf(
+            "'s phone number", "'s mobile number", "'s cell number",
+            "'s number", "'s contact", "'s phone", "'s mobile", "'s details", "'s info", "'s",
+            " phone number", " mobile number", " cell number",
+            " number", " contact", " phone", " mobile", " details", " info"
+        )
+
+        for (suffix in suffixes) {
+            if (cleaned.endsWith(suffix)) {
+                cleaned = cleaned.removeSuffix(suffix).trim()
+                break
+            }
+        }
+
+        cleaned = cleaned.removePrefix("the ").removePrefix("a ").trim()
+
+        if (cleaned.isNotBlank() && isValidName(cleaned)) {
+            return capitalizeWords(cleaned)
+        }
+
+        return null
     }
 
     private fun extractCallTarget(query: String): String? {
@@ -252,10 +309,13 @@ class RuleBasedCommandParser {
     }
 
     private fun isValidName(text: String): Boolean {
-        val lower = text.lowercase(Locale.ROOT)
+        val lower = text.lowercase(Locale.ROOT).trim()
         val stopWords = setOf(
-            "my", "the", "a", "an", "pdf", "file", "files", "document",
-            "calculator", "camera", "all", "today", "tomorrow", "yesterday", "me", "him", "her"
+            "my", "the", "a", "an", "pdf", "file", "files", "document", "documents",
+            "calculator", "camera", "all", "today", "tomorrow", "yesterday", "me", "him", "her",
+            "number", "phone", "contact", "chat", "message", "event", "calendar", "notes", "memory",
+            "what", "when", "where", "how", "who", "why", "settings", "app", "help",
+            "details", "information", "info"
         )
         return text.isNotBlank() && !stopWords.contains(lower) && text.length >= 2
     }

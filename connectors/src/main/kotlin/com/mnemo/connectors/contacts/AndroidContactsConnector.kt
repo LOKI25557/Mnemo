@@ -79,7 +79,7 @@ class AndroidContactsConnector(
                 phoneProjection,
                 null,
                 null,
-                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC LIMIT 300"
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
             )
 
             cursor?.use {
@@ -89,7 +89,9 @@ class AndroidContactsConnector(
                 val typeIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
                 val labelIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LABEL)
 
-                while (it.moveToNext()) {
+                var rowCount = 0
+                while (it.moveToNext() && rowCount < 800) {
+                    rowCount++
                     val id = if (idIdx >= 0) it.getString(idIdx) ?: "" else ""
                     val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Unknown" else "Unknown"
                     val number = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
@@ -106,7 +108,7 @@ class AndroidContactsConnector(
                 }
             }
         } catch (e: Exception) {
-            // Ignore query failure
+            android.util.Log.w("ContactsConnector", "Error reading contacts: ${e.message}")
         }
 
         return contactMap.values.toList()

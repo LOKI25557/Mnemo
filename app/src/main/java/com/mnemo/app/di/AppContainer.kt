@@ -1,6 +1,9 @@
 package com.mnemo.app.di
 
 import android.content.Context
+import com.mnemo.app.feature.bubble.BubbleOverlayController
+import com.mnemo.app.feature.bubble.DefaultBubbleOverlayController
+import com.mnemo.app.feature.bubble.OverlayPermissionManager
 import com.mnemo.connectors.adapter.PermissionAdapter
 import com.mnemo.connectors.calendar.AndroidCalendarConnector
 import com.mnemo.connectors.calls.AndroidCallLogConnector
@@ -148,5 +151,13 @@ class AppContainer(private val context: Context) {
 
     val assistantEngine: AssistantEngine by lazy {
         AssistantEngine(commandParser, toolRouter, retrievalOrchestrator)
+    }
+
+    val overlayPermissionManager: OverlayPermissionManager by lazy {
+        OverlayPermissionManager(context)
+    }
+
+    val bubbleOverlayController: BubbleOverlayController by lazy {
+        DefaultBubbleOverlayController(context, overlayPermissionManager)
     }
 }

@@ -10,10 +10,14 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -95,6 +99,19 @@ fun MnemoNavHost(
                     viewModel(factory = factory)
                 }
                 val homeUiState by homeViewModel.uiState.collectAsState()
+                val lifecycleOwner = LocalLifecycleOwner.current
+
+                DisposableEffect(lifecycleOwner, homeViewModel) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            homeViewModel.refreshOverlayStatus()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
 
                 HomeScreen(
                     uiState = homeUiState,
@@ -119,7 +136,19 @@ fun MnemoNavHost(
                     onNavigateToDiagnostics = {
                         navController.navigate(Screen.Diagnostics.route)
                     },
-                    onDeleteRecentMemory = homeViewModel::deleteMemory
+                    onDeleteRecentMemory = homeViewModel::deleteMemory,
+                    onToggleFloatingBubble = { enable ->
+                        val success = homeViewModel.toggleFloatingBubble(enable)
+                        if (!success) {
+                            app.container.overlayPermissionManager.requestOverlayPermission()
+                        }
+                    },
+                    onRequestOverlayPermission = {
+                        app.container.overlayPermissionManager.requestOverlayPermission()
+                    },
+                    onOpenAppSettings = {
+                        app.container.overlayPermissionManager.openAppSettings()
+                    }
                 )
             }
 

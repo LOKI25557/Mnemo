@@ -101,6 +101,34 @@ class RuleBasedCommandParserTest {
     }
 
     @Test
+    fun testGetDaduNumberCommand() {
+        val cmd = parser.parse("get dadu number")
+        assertEquals(AssistantIntent.FIND_CONTACT, cmd.intent)
+        assertEquals("Dadu", cmd.arguments["query"])
+    }
+
+    @Test
+    fun testDaduNumberCommand() {
+        val cmd = parser.parse("dadu number")
+        assertEquals(AssistantIntent.FIND_CONTACT, cmd.intent)
+        assertEquals("Dadu", cmd.arguments["query"])
+    }
+
+    @Test
+    fun testNumberOfDaduCommand() {
+        val cmd = parser.parse("number of dadu")
+        assertEquals(AssistantIntent.FIND_CONTACT, cmd.intent)
+        assertEquals("Dadu", cmd.arguments["query"])
+    }
+
+    @Test
+    fun testCallDaduCommand() {
+        val cmd = parser.parse("call dadu")
+        assertEquals(AssistantIntent.FIND_CONTACT, cmd.intent)
+        assertEquals("Dadu", cmd.arguments["query"])
+    }
+
+    @Test
     fun testBlankQueryFallback() {
         val cmd = parser.parse("   ")
         assertEquals(AssistantIntent.UNKNOWN, cmd.intent)

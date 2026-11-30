@@ -26,7 +26,9 @@ class MnemoViewModelFactory(
             }
             modelClass.isAssignableFrom(HomeViewModel::class.java) -> {
                 HomeViewModel(
-                    memoryRepository = container.memoryRepository
+                    memoryRepository = container.memoryRepository,
+                    overlayController = container.bubbleOverlayController,
+                    permissionManager = container.overlayPermissionManager
                 ) as T
             }
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
