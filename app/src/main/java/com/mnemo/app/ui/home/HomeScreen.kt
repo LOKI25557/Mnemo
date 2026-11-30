@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
@@ -71,6 +72,7 @@ fun HomeScreen(
     onNavigateToChat: () -> Unit,
     onNavigateToMemories: () -> Unit,
     onNavigateToDiagnostics: () -> Unit,
+    onNavigateToVoiceTest: () -> Unit = {},
     onDeleteRecentMemory: (String) -> Unit = {}
 ) {
     val features = listOf(
@@ -89,6 +91,14 @@ fun HomeScreen(
             tag = "Phase 1: Nikhi & Pravee",
             accentColor = Emerald500,
             destination = "memories"
+        ),
+        FeatureCardItem(
+            title = "Offline Voice Assistant",
+            description = "Test on-device Vosk speech recognition and offline Android text-to-speech synthesis.",
+            icon = Icons.Default.Mic,
+            tag = "Phase 1: Voice (Pravee)",
+            accentColor = Sky400,
+            destination = "voice_test"
         ),
         FeatureCardItem(
             title = "Contacts Integration",
@@ -257,6 +267,7 @@ fun HomeScreen(
                             "chat" -> onNavigateToChat()
                             "memories" -> onNavigateToMemories()
                             "diagnostics" -> onNavigateToDiagnostics()
+                            "voice_test" -> onNavigateToVoiceTest()
                             else -> onNavigateToChat()
                         }
                     }

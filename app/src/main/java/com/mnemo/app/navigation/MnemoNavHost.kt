@@ -27,6 +27,8 @@ import com.mnemo.app.feature.chat.ChatScreen
 import com.mnemo.app.feature.chat.ChatViewModel
 import com.mnemo.app.feature.memory.MemoriesScreen
 import com.mnemo.app.feature.memory.MemoriesViewModel
+import com.mnemo.app.feature.voice.ui.VoiceTestScreen
+import com.mnemo.app.feature.voice.ui.VoiceTestViewModel
 import com.mnemo.app.ui.diagnostics.DiagnosticScreen
 import com.mnemo.app.ui.home.HomeScreen
 import com.mnemo.app.ui.home.HomeViewModel
@@ -119,6 +121,9 @@ fun MnemoNavHost(
                     onNavigateToDiagnostics = {
                         navController.navigate(Screen.Diagnostics.route)
                     },
+                    onNavigateToVoiceTest = {
+                        navController.navigate(Screen.VoiceTest.route)
+                    },
                     onDeleteRecentMemory = homeViewModel::deleteMemory
                 )
             }
@@ -161,6 +166,31 @@ fun MnemoNavHost(
 
             composable(Screen.Diagnostics.route) {
                 DiagnosticScreen(
+                    onNavigateBack = {
+                        navController.popBackStack()
+                    }
+                )
+            }
+
+            composable(Screen.VoiceTest.route) {
+                val voiceTestViewModel: VoiceTestViewModel = if (activity != null) {
+                    viewModel(viewModelStoreOwner = activity, factory = factory)
+                } else {
+                    viewModel(factory = factory)
+                }
+                val voiceUiState by voiceTestViewModel.uiState.collectAsState()
+
+                VoiceTestScreen(
+                    uiState = voiceUiState,
+                    onStartListening = voiceTestViewModel::startListening,
+                    onStopListening = voiceTestViewModel::stopListening,
+                    onInputTextChanged = voiceTestViewModel::onInputTextChanged,
+                    onSpeakText = voiceTestViewModel::speakText,
+                    onStopSpeaking = voiceTestViewModel::stopSpeaking,
+                    onClearTranscript = voiceTestViewModel::clearTranscript,
+                    onClearError = voiceTestViewModel::clearError,
+                    onRefreshDiagnostics = voiceTestViewModel::refreshHardwareDiagnostics,
+                    onPermissionResult = voiceTestViewModel::onPermissionResult,
                     onNavigateBack = {
                         navController.popBackStack()
                     }
