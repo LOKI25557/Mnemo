@@ -46,6 +46,8 @@ object DatabasePlaintextMigrator {
         "reminders",
         "memory_embeddings",
         "connector_settings",
+        "relationship_mappings",
+        "person_album_mappings",
         "memory_items_fts",
         "memory_items_fts_content",
         "memory_items_fts_segments",
@@ -58,13 +60,16 @@ object DatabasePlaintextMigrator {
         "index_memory_items_source_type",
         "index_memory_items_timestamp",
         "index_memory_items_person_name",
+        "index_memory_items_content_hash",
+        "index_memory_items_sync_state",
         "index_access_audit_log_timestamp",
         "index_access_audit_log_source_type",
         "index_reminders_status",
         "index_reminders_due_at",
         "index_memory_embeddings_memory_id",
         "index_memory_embeddings_model_version",
-        "index_connector_settings_enabled"
+        "index_connector_settings_enabled",
+        "index_person_album_mappings_alias_key"
     )
 
     private val REQUIRED_FTS_TRIGGERS = setOf(
@@ -294,7 +299,7 @@ object DatabasePlaintextMigrator {
                 MnemoDatabase::class.java,
                 backupFile.name
             )
-                .addMigrations(MnemoDatabase.MIGRATION_1_2)
+                .addMigrations(MnemoDatabase.MIGRATION_1_2, MnemoDatabase.MIGRATION_2_3)
                 .build()
 
             // Validate source schema for unsupported objects to prevent silent data loss
@@ -305,6 +310,8 @@ object DatabasePlaintextMigrator {
             val reminders = runBlocking { plaintextDb.reminderDao().getAll() }
             val embeddings = runBlocking { plaintextDb.memoryEmbeddingDao().getAll() }
             val connectorSettings = runBlocking { plaintextDb.connectorSettingDao().getAll() }
+            val relationships = runBlocking { plaintextDb.relationshipMappingDao().getAllRelationships() }
+            val personAlbums = runBlocking { plaintextDb.relationshipMappingDao().getAllPersonAlbums() }
             plaintextDb.close()
 
             // 3. Mark state ENCRYPTING and create new SQLCipher encrypted database
@@ -318,7 +325,7 @@ object DatabasePlaintextMigrator {
                 dbFile.name
             )
                 .openHelperFactory(openHelperFactory)
-                .addMigrations(MnemoDatabase.MIGRATION_1_2)
+                .addMigrations(MnemoDatabase.MIGRATION_1_2, MnemoDatabase.MIGRATION_2_3)
                 .build()
 
             // 4. Insert records within an atomic transaction
@@ -338,6 +345,12 @@ object DatabasePlaintextMigrator {
                     }
                     if (connectorSettings.isNotEmpty()) {
                         encryptedDb.connectorSettingDao().upsertAll(connectorSettings)
+                    }
+                    for (rel in relationships) {
+                        encryptedDb.relationshipMappingDao().upsertRelationship(rel)
+                    }
+                    for (album in personAlbums) {
+                        encryptedDb.relationshipMappingDao().upsertPersonAlbum(album)
                     }
                 }
             }

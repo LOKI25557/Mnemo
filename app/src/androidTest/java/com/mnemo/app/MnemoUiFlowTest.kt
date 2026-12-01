@@ -42,7 +42,7 @@ class MnemoUiFlowTest {
 
         // Navigate to Memories tab
         composeRule.onNodeWithText("Memories").performClick()
-        waitForText("Encrypted\nMemories")
+        waitForText("Dual\nMemory")
 
         // Navigate to Activity tab
         composeRule.onNodeWithText("Activity").performClick()

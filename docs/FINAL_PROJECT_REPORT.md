@@ -21,6 +21,10 @@
 
 ## 3. Verified Metrics & Current Constraints
 - **Gradle Multi-Module Unit & Benchmark Suites**: All 7 module test tasks passed (`:core:model`, `:core:security`, `:core:database`, `:connectors`, `:intelligence`, `:app:testOfflineDebugUnitTest`, `:app:testHybridDebugUnitTest`); JVM scale benchmarks (`ScaleBenchmarkTest`) passed for 1,000 and 10,000 synthetic items; FastAPI proxy Python tests passed (`7/7`).
+- **Physical Device Verification (`RMX3998 - 16`, Serial `DAE6Y9PNCQWSG67T`)**:
+  - Installed both rebuilt APKs (`com.mnemo.app.offline.debug` & `com.mnemo.app.hybrid.debug`) cleanly (`Success`).
+  - `:core:database:connectedDebugAndroidTest` (`SqlCipherEncryptionTest`): **9/9 PASSED** (`0 failed, 0 skipped`).
+  - `:app:connectedOfflineDebugAndroidTest` (`MnemoUiFlowTest`): **1/1 PASSED** (`0 failed, 0 skipped`).
+  - `dumpsys meminfo com.mnemo.app.hybrid.debug`: `TOTAL PSS: 181,527 KB`; `FLAG_SECURE` screen-capture blocking verified on hardware.
 - **External Prerequisites Remaining**:
   - Google Cloud OAuth 2.0 Client ID for live Gmail sign-in and ElevenLabs API key/proxy for live cloud voice audio are intentionally excluded from Git/APKs and supplied at runtime by the user if desired.
-  - Current build re-verification on physical Android hardware (`RMX3998`) awaits USB connection (`adb devices -l` showed no attached device at handoff).

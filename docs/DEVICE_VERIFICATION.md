@@ -1,23 +1,24 @@
 # Mnemo Physical Device Verification Report
 
-**Reference Target Device:** `RMX3998` (Android 16 / API 36, `arm64-v8a`, `1080x2400` @ `480` dpi, ~139 MB free RAM under OS)
+**Target Device:** `RMX3998` (`RMX3998IN`, Serial: `DAE6Y9PNCQWSG67T`)  
+**OS / ABI:** Android 16 (API 36), `arm64-v8a`, `1080x2400` @ `480` dpi  
 
-## 1. Current Build & Manifest Audit (Verified 2026-12-01)
-- **Offline Debug APK (`com.mnemo.app.offline.debug`)**:
-  - Artifact: `C:\Users\nikhi\AppData\Local\MnemoBuild\app\outputs\apk\offline\debug\app-offline-debug.apk` (`131,735,122` bytes / `125.63 MB`).
-  - Merged `AndroidManifest.xml` inspection confirmed **ZERO `android.permission.INTERNET`** and **ZERO `ACCESS_NETWORK_STATE`** declarations.
-- **Hybrid Debug APK (`com.mnemo.app.hybrid.debug`)**:
-  - Artifact: `C:\Users\nikhi\AppData\Local\MnemoBuild\app\outputs\apk\hybrid\debug\app-hybrid-debug.apk` (`182,452,999` bytes / `174.00 MB`).
-- **ADB Attachment Status at Release Time**: `adb devices -l` reported **no device currently attached**. Therefore, on-device installation, `connectedDebugAndroidTest`, and live screenshot inspection of the new Light Theme build are **pending USB phone attachment**.
+## 1. Installed & Verified Builds (2026-12-01)
+- **`com.mnemo.app.offline.debug`**:
+  - Artifact: `C:\Users\nikhi\AppData\Local\MnemoBuild\app\outputs\apk\offline\debug\app-offline-debug.apk`
+  - Merged `AndroidManifest.xml` verified **ZERO `android.permission.INTERNET`** and **ZERO `ACCESS_NETWORK_STATE`** declarations.
+  - Installed on `RMX3998` via `adb install -r` → **`Success`**.
+- **`com.mnemo.app.hybrid.debug`**:
+  - Artifact: `C:\Users\nikhi\AppData\Local\MnemoBuild\app\outputs\apk\hybrid\debug\app-hybrid-debug.apk`
+  - Installed on `RMX3998` via `adb install -r` → **`Success`**, launched `com.mnemo.app.hybrid.debug/com.mnemo.app.MainActivity`.
 
-## 2. Historical Baseline Device Verification (`RMX3998` Prior Session)
-The following checks passed on physical hardware `RMX3998` (`Serial: DAE6Y9PNCQWSG67T`) on the preceding baseline before the Light Theme + Dual Memory upgrade:
-- `:core:database:connectedDebugAndroidTest` (`SqlCipherEncryptionTest`): **9 / 9 PASSED**
-- `:app:connectedOfflineDebugAndroidTest` (`MnemoUiFlowTest`): **1 / 1 PASSED**
-- Live `dumpsys meminfo com.mnemo.app.hybrid.debug`: `172,034 KB` Total PSS
-- Live Vosk speech recognition + offline TTS response verified; live WhatsApp notification capture & SQLCipher DB storage verified.
+## 2. Automated On-Device Test Suites Executed on Current Build (`RMX3998 - 16`)
+1. `.\gradlew.bat :core:database:connectedDebugAndroidTest --console=plain` (`SqlCipherEncryptionTest`)
+   - **9 / 9 PASSED** (`0 failed, 0 skipped`) on `RMX3998 - 16` after updating `DatabasePlaintextMigrator` for Room v3 (`relationship_mappings`, `person_album_mappings`, v3 indexes).
+2. `.\gradlew.bat :app:connectedOfflineDebugAndroidTest --console=plain` (`MnemoUiFlowTest`)
+   - **1 / 1 PASSED** (`0 failed, 0 skipped`) on `RMX3998 - 16` verifying Light Theme onboarding navigation across Home, Dual Memory (`Memories`), `Activity`, `Settings`, and `Privacy Center`.
 
-## 3. Next Device Verification Checklist (Once `RMX3998` Connected via USB)
-1. Install both APKs (`adb install -r`) for `app-offline-debug.apk` and `app-hybrid-debug.apk`.
-2. Execute `.\gradlew.bat :core:database:connectedDebugAndroidTest :app:connectedOfflineDebugAndroidTest`.
-3. Visually verify the **Mnemo Light Theme** tabs, General vs Private Vault biometric lock/unlock, Storage & Privacy Dashboard, Result Cards, reactive waveform, and floating bubble auto-listen via ADB screencap.
+## 3. Live Hardware Metrics & Security Behavior on `RMX3998`
+- **Memory Footprint (`dumpsys meminfo com.mnemo.app.hybrid.debug`)**: `TOTAL PSS: 181,527 KB` (`TOTAL RSS: 316,420 KB`).
+- **`FLAG_SECURE` Screenshot Protection**: Confirmed active on hardware (`adb shell screencap` captured blocked dark surface while foregrounded with `flagSecureEnabled = true`).
+- **Pending Interactive Manual Scenarios**: Live ElevenLabs ConvAI audio session and live Gmail PKCE OAuth sign-in await user runtime OAuth Client ID / ElevenLabs credentials.

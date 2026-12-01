@@ -184,7 +184,8 @@ develop        (Active Integration Branch)
 
 ---
 
-## 8. Next Verification Roadmap
+## 8. Verified Hardware Status & Next Steps
 
-- Re-install rebuilt `offlineDebug` and `hybridDebug` APKs on physical device `RMX3998` once attached via ADB and re-run on-device `connectedDebugAndroidTest` + live interactive voice/dialer/gallery/calendar UI walk-throughs.
+- Installed rebuilt `offlineDebug` and `hybridDebug` APKs on physical device `RMX3998` (Android 16) via `adb install -r` (`Success`).
+- Passed on-device `:core:database:connectedDebugAndroidTest` (`SqlCipherEncryptionTest` **9/9**) and `:app:connectedOfflineDebugAndroidTest` (`MnemoUiFlowTest` **1/1**).
 - Provision optional user Google Cloud OAuth 2.0 Client ID and ElevenLabs runtime API credentials if testing live Gmail sync or live ElevenLabs cloud voice audio on device.

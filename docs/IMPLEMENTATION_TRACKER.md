@@ -39,7 +39,7 @@
 ## Phase 4 — Light Theme UI Redesign, Benchmarks & Verification
 | Item | Status | Notes |
 |---|---|---|
-| Crisp Mnemo Light Theme UI & Specialized Result Cards | IMPLEMENTED AND VERIFIED | `#F6F8FC`/`#FFFFFF`/`#5271E8`/`#58C6E7`/`#A99AF5`, General vs Vault tabs w/ Biometric unlock, Storage Dashboard, Gmail Card, Result Cards (`c299f2b`) |
+| Crisp Mnemo Light Theme UI & Specialized Result Cards | IMPLEMENTED AND VERIFIED | `#F6F8FC`/`#FFFFFF`/`#5271E8`/`#58C6E7`/`#A99AF5`, General vs Vault tabs w/ Biometric unlock, Storage Dashboard, Gmail Card, Result Cards (`c299f2b`); `MnemoUiFlowTest` **1/1 PASSED** on `RMX3998` |
 | Scale Benchmarks (1,000 & 10,000 Synthetic Records) | IMPLEMENTED AND VERIFIED | `ScaleBenchmarkTest` passed (`1,000` records ingest `109.27 ms`, semantic `21.71 ms`; `10,000` records ingest `266.57 ms`, semantic `13.24 ms`) |
-| APK Builds & Merged Manifest Audit | IMPLEMENTED AND VERIFIED | `app-offline-debug.apk` (`125.63 MB`, ZERO `INTERNET` permission verified) & `app-hybrid-debug.apk` (`174.00 MB`) |
-| Current Release Re-Verification on Physical Phone (`RMX3998`) | IMPLEMENTED BUT UNVERIFIED | Prior baseline passed `9/9` SQLCipher & `1/1` UI tests on `RMX3998`; current session phone not attached over ADB (`adb devices -l` empty) |
+| APK Builds & Merged Manifest Audit | IMPLEMENTED AND VERIFIED | `app-offline-debug.apk` (ZERO `INTERNET` permission verified) & `app-hybrid-debug.apk` both installed via `adb install -r` (`Success`) on `RMX3998` |
+| On-Device SQLCipher & Runtime Verification (`RMX3998`) | IMPLEMENTED AND VERIFIED | `SqlCipherEncryptionTest` **9/9 PASSED** + `MnemoUiFlowTest` **1/1 PASSED** on `RMX3998 - 16`; `TOTAL PSS: 181,527 KB`; `FLAG_SECURE` blocking verified |
