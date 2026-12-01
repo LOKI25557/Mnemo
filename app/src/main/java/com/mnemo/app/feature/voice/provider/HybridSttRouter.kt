@@ -1,0 +1,71 @@
+package com.mnemo.app.feature.voice.provider
+
+import com.mnemo.app.feature.voice.stt.SpeechTranscriptEvent
+import com.mnemo.app.feature.voice.stt.VoskSpeechRecognizer
+import com.mnemo.core.model.speech.SpeechRecognizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+
+/**
+ * Routes STT between local [VoskSpeechRecognizer] (default Private Voice mode) and
+ * optional [cloudRecognizer] (ElevenLabs Scribe in opt-in Enhanced Voice mode),
+ * guaranteeing seamless fallback to local Vosk if cloud STT is unavailable or fails.
+ */
+class HybridSttRouter(
+    private val offlineRecognizer: SpeechRecognizer,
+    private val cloudRecognizer: SpeechRecognizer?,
+    private val consentManager: VoiceConsentManager,
+    private val networkMonitor: NetworkAvailabilityMonitor,
+    private val privacyGateway: VoicePrivacyGateway = VoicePrivacyGateway(),
+    private val isHybridFlavor: Boolean = false
+) : SpeechRecognizer {
+
+    override fun isAvailable(): Boolean =
+        offlineRecognizer.isAvailable() || (isHybridFlavor && cloudRecognizer?.isAvailable() == true)
+
+    fun startListeningEvents(): Flow<SpeechTranscriptEvent> {
+        val prefs = consentManager.state.value
+        val decision = privacyGateway.evaluateForCloudStt(
+            preferences = prefs,
+            isNetworkAvailable = networkMonitor.isNetworkAvailable(),
+            isHybridFlavor = isHybridFlavor
+        )
+
+        if (cloudRecognizer != null && decision is PrivacyDecision.Allowed && cloudRecognizer.isAvailable()) {
+            return flow {
+                try {
+                    cloudRecognizer.startListening().collect { text ->
+                        emit(SpeechTranscriptEvent(text = text, isFinal = true))
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    emitAll(offlineEventsFlow())
+                }
+            }
+        }
+        return offlineEventsFlow()
+    }
+
+    override fun startListening(): Flow<String> = startListeningEvents().map { it.text }
+
+    override suspend fun stopListening() {
+        try {
+            cloudRecognizer?.stopListening()
+        } catch (_: Exception) {}
+        try {
+            offlineRecognizer.stopListening()
+        } catch (_: Exception) {}
+    }
+
+    private fun offlineEventsFlow(): Flow<SpeechTranscriptEvent> =
+        if (offlineRecognizer is VoskSpeechRecognizer) {
+            offlineRecognizer.startListeningEvents()
+        } else {
+            offlineRecognizer.startListening().map { SpeechTranscriptEvent(it, isFinal = true) }
+        }
+}

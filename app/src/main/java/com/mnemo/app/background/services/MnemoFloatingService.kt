@@ -132,6 +132,11 @@ class MnemoFloatingService : Service() {
                     _uiState.update { it.copy(partialTranscript = partial) }
                 }
             }
+            serviceScope.launch {
+                vm.audioLevel.collect { level ->
+                    _uiState.update { it.copy(audioLevel = level) }
+                }
+            }
         }
     }
 
@@ -287,7 +292,7 @@ class MnemoFloatingService : Service() {
                 val state by uiState.collectAsState()
                 FloatingAssistantOverlay(
                     uiState = state,
-                    onBubbleClick = { expandPanel() },
+                    onBubbleClick = { expandPanel(autoStartVoice = true) },
                     onMinimizeClick = { collapseToBubble() },
                     onCloseClick = { stopSelf() },
                     onQueryChange = { newQuery ->
@@ -369,7 +374,7 @@ class MnemoFloatingService : Service() {
             }
             MotionEvent.ACTION_UP -> {
                 if (!isDragging) {
-                    expandPanel()
+                    expandPanel(autoStartVoice = true)
                 } else {
                     snapToEdge()
                 }
@@ -409,12 +414,12 @@ class MnemoFloatingService : Service() {
         positionRepository.savePosition(targetX, windowParams.y)
     }
 
-    private fun expandPanel() {
+    private fun expandPanel(autoStartVoice: Boolean = false) {
         if (!isViewAttached || overlayContainer == null) return
         savedBubbleX = windowParams.x
         savedBubbleY = windowParams.y
 
-        _uiState.update { it.copy(isExpanded = true) }
+        _uiState.update { it.copy(isExpanded = true, micStatusHint = null) }
 
         windowParams.gravity = Gravity.CENTER
         windowParams.x = 0
@@ -425,6 +430,10 @@ class MnemoFloatingService : Service() {
         windowParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
 
         windowManager.updateViewLayout(overlayContainer, windowParams)
+
+        if (autoStartVoice && !_uiState.value.isListening && !_uiState.value.isLoading) {
+            toggleFloatingVoiceInput(fromBubbleTap = true)
+        }
     }
 
     private fun collapseToBubble() {
@@ -451,7 +460,7 @@ class MnemoFloatingService : Service() {
         snapToEdge()
     }
 
-    private fun toggleFloatingVoiceInput() {
+    private fun toggleFloatingVoiceInput(fromBubbleTap: Boolean = false) {
         val app = application as? MnemoApplication ?: return
         val vm = app.container.voiceManager
 
@@ -474,7 +483,8 @@ class MnemoFloatingService : Service() {
         ) {
             _uiState.update {
                 it.copy(
-                    error = AssistantError.permissionDenied(
+                    micStatusHint = "Grant Microphone access in Mnemo Settings or tap below to type.",
+                    error = if (fromBubbleTap) null else AssistantError.permissionDenied(
                         android.Manifest.permission.RECORD_AUDIO,
                         "Microphone permission is required for voice input. Grant it in Mnemo Settings."
                     )
@@ -485,7 +495,7 @@ class MnemoFloatingService : Service() {
 
         voiceSpeakJob?.cancel()
         vm.stopSpeaking()
-        _uiState.update { it.copy(error = null, partialTranscript = "") }
+        _uiState.update { it.copy(error = null, partialTranscript = "", micStatusHint = null) }
 
         voiceListenJob?.cancel()
         voiceListenJob = serviceScope.launch {
@@ -502,10 +512,18 @@ class MnemoFloatingService : Service() {
                     submitQuery(finalQuery, speakResponse = true)
                 }
             } catch (_: CancellationException) {
+            } catch (_: SecurityException) {
+                _uiState.update {
+                    it.copy(
+                        micStatusHint = "Android blocked background mic capture. Tap the Mic button directly to speak.",
+                        error = null
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
-                        error = AssistantError.executionFailed(
+                        micStatusHint = if (fromBubbleTap) "Tap the Mic button or type below." else null,
+                        error = if (fromBubbleTap) null else AssistantError.executionFailed(
                             e.message ?: "Voice recognition failed."
                         )
                     )

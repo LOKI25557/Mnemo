@@ -65,7 +65,8 @@ class MnemoClientToolTest {
                 title = "Project Deadline",
                 content = "The final Mnemo demo presentation is scheduled for Friday at 10 AM.",
                 timestamp = 1000L,
-                sourceUri = "file:///docs/schedule.txt"
+                sourceUri = "file:///docs/schedule.txt",
+                metadata = mapOf("sensitivity_level" to "CLOUD_ELIGIBLE", "user_approved_for_cloud" to "true")
             )
         )
         var capturedQuery = ""
@@ -104,6 +105,6 @@ class MnemoClientToolTest {
         val result = tool.execute(mapOf("query" to "Bank Alert"))
         assertTrue(result.success)
         assertFalse(result.result.contains("771234"))
-        assertTrue(result.result.contains("privacy shield"))
+        assertTrue(result.result.contains("on-device"))
     }
 }

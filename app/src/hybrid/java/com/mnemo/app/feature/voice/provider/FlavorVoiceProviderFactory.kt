@@ -3,6 +3,7 @@ package com.mnemo.app.feature.voice.provider
 import android.content.Context
 import com.mnemo.app.feature.voice.agent.ElevenLabsConversationManager
 import com.mnemo.app.feature.voice.core.VoiceManager
+import com.mnemo.app.feature.voice.stt.ElevenLabsSttManager
 import com.mnemo.app.feature.voice.tts.ElevenLabsApiClient
 import com.mnemo.app.feature.voice.tts.ElevenLabsAudioPlayer
 import com.mnemo.app.feature.voice.tts.ElevenLabsTtsManager
@@ -30,6 +31,11 @@ class FlavorVoiceProviderFactory : VoiceProviderFactory {
             audioPlayer = audioPlayer,
             consentManager = consentManager
         )
+        val cloudRecognizer = ElevenLabsSttManager(
+            context = context,
+            apiClient = apiClient,
+            consentManager = consentManager
+        )
         val conversationBridge = ElevenLabsConversationManager(
             context = context,
             assistantEngine = assistantEngine,
@@ -42,6 +48,7 @@ class FlavorVoiceProviderFactory : VoiceProviderFactory {
         return FlavorVoiceDependencies(
             networkMonitor = networkMonitor,
             cloudSpeaker = cloudSpeaker,
+            cloudRecognizer = cloudRecognizer,
             conversationalAgentBridge = conversationBridge
         )
     }

@@ -12,6 +12,7 @@ import com.mnemo.app.feature.voice.provider.ConversationalAgentBridge
 import com.mnemo.app.feature.voice.provider.FlavorVoiceDependencies
 import com.mnemo.app.feature.voice.provider.FlavorVoiceProviderFactory
 import com.mnemo.app.feature.voice.provider.HybridSpeechRouter
+import com.mnemo.app.feature.voice.provider.HybridSttRouter
 import com.mnemo.app.feature.voice.provider.NetworkAvailabilityMonitor
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
 import com.mnemo.app.feature.voice.provider.VoicePrivacyGateway
@@ -508,11 +509,15 @@ class AppContainer(val context: Context) {
     }
 
     val voicePrivacyGateway: VoicePrivacyGateway by lazy {
-        VoicePrivacyGateway()
+        VoicePrivacyGateway(privacyShield)
     }
 
     val voskModelLoader: VoskModelLoader by lazy {
         VoskModelLoader(context)
+    }
+
+    val voskSpeechRecognizer: VoskSpeechRecognizer by lazy {
+        VoskSpeechRecognizer(context, voskModelLoader)
     }
 
     val offlineTtsManager: OfflineTtsManager by lazy {
@@ -538,6 +543,17 @@ class AppContainer(val context: Context) {
         flavorVoiceDependencies.conversationalAgentBridge
     }
 
+    val hybridSttRouter: HybridSttRouter by lazy {
+        HybridSttRouter(
+            offlineRecognizer = voskSpeechRecognizer,
+            cloudRecognizer = flavorVoiceDependencies.cloudRecognizer,
+            consentManager = voiceConsentManager,
+            networkMonitor = networkAvailabilityMonitor,
+            privacyGateway = voicePrivacyGateway,
+            isHybridFlavor = BuildConfig.IS_HYBRID_FLAVOR
+        )
+    }
+
     val hybridSpeechRouter: HybridSpeechRouter by lazy {
         HybridSpeechRouter(
             offlineSpeaker = offlineTtsManager,
@@ -553,7 +569,7 @@ class AppContainer(val context: Context) {
         VoiceManager(
             context = context,
             modelLoader = voskModelLoader,
-            recognizer = VoskSpeechRecognizer(context, voskModelLoader),
+            recognizer = hybridSttRouter,
             speaker = hybridSpeechRouter,
             assistantEngine = assistantEngine
         )

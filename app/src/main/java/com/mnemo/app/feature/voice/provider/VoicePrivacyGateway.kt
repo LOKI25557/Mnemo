@@ -1,7 +1,12 @@
 package com.mnemo.app.feature.voice.provider
 
+import com.mnemo.core.model.AssistantResult
+import com.mnemo.core.model.DataSourceType
+import com.mnemo.core.model.privacy.SensitivityLevel
+import com.mnemo.core.security.MnemoPrivacyShield
+
 /**
- * Result of classifying text before sending it to a cloud voice provider.
+ * Result of classifying text or structured results before sending to a cloud voice provider.
  */
 sealed class PrivacyDecision {
     data class Allowed(val sanitizedText: String) : PrivacyDecision()
@@ -9,24 +14,13 @@ sealed class PrivacyDecision {
 }
 
 /**
- * Privacy gateway enforcing consent, network policy, data minimization, and sensitive payload blocking
- * before any text leaves the device for ElevenLabs TTS or Conversational AI.
+ * Privacy gateway enforcing strict non-leakage policies:
+ * Confidential data, private vault records, contacts, phone numbers, emails,
+ * messages, calendar details, OTPs, and passwords must NEVER be sent to ElevenLabs.
  */
-class VoicePrivacyGateway {
-
-    private val otpOrPinRegex = Regex(
-        """\b(?:otp|one[- ]time|verification code|auth code|passcode|pin|cvv|mpin)\b.{0,24}\b\d{3,8}\b""",
-        RegexOption.IGNORE_CASE
-    )
-    private val secretRegex = Regex(
-        """\b(?:password|secret|api[-_ ]?key|bearer|private key|token)\s*[:=is]+\s*\S+""",
-        RegexOption.IGNORE_CASE
-    )
-    private val cardDigitsRegex = Regex("""\b(?:\d[ -]*?){13,19}\b""")
-    private val bankTermsRegex = Regex(
-        """\b(?:ifsc|iban|swift|routing number|account number|aadhaar|pan card|ssn)\b""",
-        RegexOption.IGNORE_CASE
-    )
+class VoicePrivacyGateway(
+    private val privacyShield: MnemoPrivacyShield = MnemoPrivacyShield()
+) {
 
     fun evaluateForCloudTts(
         text: String,
@@ -46,46 +40,96 @@ class VoicePrivacyGateway {
         if (!isNetworkAvailable) {
             return PrivacyDecision.Blocked("No active network connection.")
         }
-        return evaluateTextSensitivity(text, preferences.allowSensitiveCloudSpeech)
+        return evaluateTextSensitivity(text, allowSensitivePersonalData = false)
+    }
+
+    fun evaluateForCloudStt(
+        preferences: VoicePreferencesState,
+        isNetworkAvailable: Boolean,
+        isHybridFlavor: Boolean
+    ): PrivacyDecision {
+        if (!isHybridFlavor) {
+            return PrivacyDecision.Blocked("Offline build uses local Vosk STT only.")
+        }
+        if (preferences.voiceMode != VoiceMode.ENHANCED_ELEVENLABS) {
+            return PrivacyDecision.Blocked("Enhanced voice mode is not active.")
+        }
+        if (!preferences.hasCloudSttConsent) {
+            return PrivacyDecision.Blocked("User has not opted in to ElevenLabs Cloud STT.")
+        }
+        if (!isNetworkAvailable) {
+            return PrivacyDecision.Blocked("No active network connection.")
+        }
+        return PrivacyDecision.Allowed("Cloud STT authorized.")
+    }
+
+    /**
+     * Evaluates an [AssistantResult] before returning it over a remote Conversational AI tool call.
+     * Any personal contact, message, email, call log, calendar detail, photo, or confidential item
+     * is unconditionally blocked from leaving the device.
+     */
+    fun evaluateAssistantResultForCloud(result: AssistantResult): PrivacyDecision {
+        val sensitiveSources = result.sources.any { src ->
+            src.sourceType in PRIVATE_PERSONAL_SOURCES
+        } || result.data.any { item ->
+            item.sourceType in PRIVATE_PERSONAL_SOURCES
+        }
+
+        if (sensitiveSources) {
+            return PrivacyDecision.Blocked(
+                "Personal contacts, messages, emails, call logs, photos, and calendar data stay strictly on-device."
+            )
+        }
+
+        if (result.data.isNotEmpty()) {
+            val highestTaint = privacyShield.propagateSensitivity(result.data)
+            if (highestTaint != SensitivityLevel.CLOUD_ELIGIBLE) {
+                return PrivacyDecision.Blocked(
+                    "Record sensitivity ($highestTaint) requires on-device privacy isolation."
+                )
+            }
+        }
+
+        return evaluateTextSensitivity(result.message, allowSensitivePersonalData = false)
     }
 
     fun evaluateTextSensitivity(
         text: String,
-        allowSensitivePersonalData: Boolean = false
+        @Suppress("UNUSED_PARAMETER") allowSensitivePersonalData: Boolean = false
     ): PrivacyDecision {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) {
             return PrivacyDecision.Blocked("Text is empty.")
         }
 
-        // Hard-blocked regardless of user toggle: OTPs, credentials, payment cards, bank identifiers
-        if (otpOrPinRegex.containsMatchIn(trimmed)) {
-            return PrivacyDecision.Blocked("Contains OTP or verification code — restricted to offline speech.")
+        val eval = privacyShield.evaluate(text = trimmed)
+        if (eval.containsCriticalSecret) {
+            return PrivacyDecision.Blocked("Contains OTP, password, token, or payment card — blocked from cloud.")
         }
-        if (secretRegex.containsMatchIn(trimmed)) {
-            return PrivacyDecision.Blocked("Contains password, token, or secret credential — restricted to offline speech.")
-        }
-        if (cardDigitsRegex.containsMatchIn(trimmed)) {
-            return PrivacyDecision.Blocked("Contains potential payment card number — restricted to offline speech.")
-        }
-        if (bankTermsRegex.containsMatchIn(trimmed)) {
-            return PrivacyDecision.Blocked("Contains sensitive financial or government ID data — restricted to offline speech.")
+        if (eval.sensitivityLevel == SensitivityLevel.CONFIDENTIAL ||
+            eval.sensitivityLevel == SensitivityLevel.GENERAL_PRIVATE && eval.reasons.any {
+                it.contains("phone", ignoreCase = true) || it.contains("email", ignoreCase = true)
+            }
+        ) {
+            return PrivacyDecision.Blocked(eval.reasons.firstOrNull() ?: "Confidential or personal data stays local.")
         }
 
-        // Personal contact/phone/email dumps require explicit sensitive speech opt-in
-        val phoneOrEmailRegex = Regex("""(\+\d{1,3}[\s-]?\d{6,12}|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b)""")
-        if (!allowSensitivePersonalData && phoneOrEmailRegex.containsMatchIn(trimmed)) {
-            return PrivacyDecision.Blocked(
-                "Contains personal contact info (phone/email). Enable 'Allow sensitive info in cloud voice' or use offline TTS."
-            )
-        }
-
-        // Minimize payload length sent to cloud
         val minimized = if (trimmed.length > ElevenLabsConfig.MAX_TTS_TEXT_LENGTH) {
             trimmed.take(ElevenLabsConfig.MAX_TTS_TEXT_LENGTH - 3) + "..."
         } else {
             trimmed
         }
         return PrivacyDecision.Allowed(minimized)
+    }
+
+    companion object {
+        private val PRIVATE_PERSONAL_SOURCES = setOf(
+            DataSourceType.CONTACT,
+            DataSourceType.CALL_LOG,
+            DataSourceType.MESSAGE,
+            DataSourceType.EMAIL,
+            DataSourceType.CALENDAR,
+            DataSourceType.PHOTO_ALBUM
+        )
     }
 }

@@ -19,7 +19,9 @@ data class FloatingAssistantUiState(
     val requiresConfirmation: Boolean = false,
     val error: AssistantError? = null,
     val voiceState: VoiceState = VoiceState.IDLE,
-    val partialTranscript: String = ""
+    val partialTranscript: String = "",
+    val audioLevel: Float = 0f,
+    val micStatusHint: String? = null
 ) {
     val hasResult: Boolean
         get() = responseMessage != null || error != null

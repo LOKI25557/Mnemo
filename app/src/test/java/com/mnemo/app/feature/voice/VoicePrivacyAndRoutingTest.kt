@@ -55,12 +55,15 @@ class VoicePrivacyAndRoutingTest {
     }
 
     @Test
-    fun privacyGateway_blocksPhoneUnlessExplicitlyAllowed() {
+    fun privacyGateway_unconditionallyBlocksPhoneEmailAndContactsEvenIfFlagTrue() {
         val blocked = gateway.evaluateTextSensitivity("Rahul's phone is +91 9876543210", allowSensitivePersonalData = false)
         assertTrue(blocked is PrivacyDecision.Blocked)
 
-        val allowed = gateway.evaluateTextSensitivity("Rahul's phone is +91 9876543210", allowSensitivePersonalData = true)
-        assertTrue(allowed is PrivacyDecision.Allowed)
+        val stillBlocked = gateway.evaluateTextSensitivity("Rahul's phone is +91 9876543210", allowSensitivePersonalData = true)
+        assertTrue(stillBlocked is PrivacyDecision.Blocked)
+
+        val emailBlocked = gateway.evaluateTextSensitivity("Send report to rahul@company.com", allowSensitivePersonalData = true)
+        assertTrue(emailBlocked is PrivacyDecision.Blocked)
     }
 
     @Test

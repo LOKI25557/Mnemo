@@ -3,6 +3,7 @@ package com.mnemo.app.feature.voice.agent
 import com.mnemo.app.feature.voice.provider.PrivacyDecision
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
 import com.mnemo.app.feature.voice.provider.VoicePrivacyGateway
+import com.mnemo.core.model.AssistantResult
 import com.mnemo.intelligence.AssistantEngine
 import io.elevenlabs.ClientTool
 import io.elevenlabs.ClientToolResult
@@ -12,15 +13,16 @@ import kotlinx.coroutines.withTimeout
 /**
  * Official ElevenLabs SDK [ClientTool] implementation for the dashboard tool `ask_mnemo`.
  *
- * Bridges ElevenLabs Conversational AI tool invocations directly to Mnemo's existing
- * local [AssistantEngine], enforcing input validation, timeout protection, and privacy filtering
- * before returning grounded answers to the conversational agent.
+ * Bridges ElevenLabs Conversational AI queries to Mnemo's local [AssistantEngine],
+ * strictly blocking personal/confidential vault/contact/email/message/calendar payloads
+ * from leaving the device and handing private results off to local UI + offline TTS instead.
  */
 class MnemoClientTool(
     private val assistantEngine: AssistantEngine,
     private val consentManager: VoiceConsentManager,
     private val privacyGateway: VoicePrivacyGateway = VoicePrivacyGateway(),
-    private val onToolExecuted: (query: String, responseSummary: String, isError: Boolean) -> Unit = { _, _, _ -> }
+    private val onToolExecuted: (query: String, responseSummary: String, isError: Boolean) -> Unit = { _, _, _ -> },
+    private val onPrivateLocalHandoff: (query: String, localResult: AssistantResult) -> Unit = { _, _ -> }
 ) : ClientTool {
 
     override suspend fun execute(parameters: Map<String, Any>): ClientToolResult {
@@ -45,43 +47,38 @@ class MnemoClientTool(
                 assistantEngine.processQuery(rawQuery)
             }
 
-            val responseText = buildString {
-                append(result.message.trim())
-                if (result.sources.isNotEmpty()) {
-                    val sourceTitles = result.sources.take(3).joinToString(", ") {
-                        "${it.sourceType.name.lowercase()}: ${it.title}"
-                    }
-                    append("\n[Sources: $sourceTitles]")
-                }
-            }.trim()
-
             if (!result.isSuccess && result.error?.code == "PERMISSION_DENIED") {
                 val msg = result.message.ifBlank {
-                    "Permission required on device to answer this request."
+                    "Device permission is required inside Mnemo to answer this request."
                 }
                 onToolExecuted(rawQuery, msg, true)
                 return ClientToolResult.success(msg)
             }
 
-            // Enforce privacy policy before returning personal memory content to cloud agent
-            val allowSensitive = consentManager.state.value.allowSensitiveCloudSpeech
-            val privacyDecision = privacyGateway.evaluateTextSensitivity(
-                text = responseText,
-                allowSensitivePersonalData = allowSensitive
-            )
+            // Enforce strict on-device isolation: NEVER transmit private/confidential data to ElevenLabs
+            val cloudCheck = privacyGateway.evaluateAssistantResultForCloud(result)
 
-            when (privacyDecision) {
+            when (cloudCheck) {
                 is PrivacyDecision.Allowed -> {
-                    consentManager.recordCloudActivity("ASK_MNEMO", "SUCCESS", privacyDecision.sanitizedText.length)
-                    onToolExecuted(rawQuery, privacyDecision.sanitizedText, false)
-                    ClientToolResult.success(privacyDecision.sanitizedText)
+                    val responseText = buildString {
+                        append(cloudCheck.sanitizedText)
+                        if (result.sources.isNotEmpty()) {
+                            val sourceTitles = result.sources.take(3).joinToString(", ") {
+                                "${it.sourceType.name.lowercase()}: ${it.title}"
+                            }
+                            append("\n[Sources: $sourceTitles]")
+                        }
+                    }.trim()
+                    consentManager.recordCloudActivity("ASK_MNEMO", "SUCCESS", responseText.length)
+                    onToolExecuted(rawQuery, responseText, false)
+                    ClientToolResult.success(responseText)
                 }
                 is PrivacyDecision.Blocked -> {
-                    val safeNote = "I found matching private details locally on your device, " +
-                        "but Mnemo's privacy shield blocked sharing sensitive data over the cloud (${privacyDecision.reason}). " +
-                        "Please view the answer directly inside Mnemo."
-                    consentManager.recordCloudActivity("ASK_MNEMO", "PRIVACY_REDACTED", 0)
-                    onToolExecuted(rawQuery, safeNote, false)
+                    onPrivateLocalHandoff(rawQuery, result)
+                    val safeNote = "I resolved that personal request locally on the user's phone, " +
+                        "and displayed the private result inside Mnemo on-device without transmitting personal data."
+                    consentManager.recordCloudActivity("ASK_MNEMO", "LOCAL_PRIVATE_HANDOFF", 0)
+                    onToolExecuted(rawQuery, "Handled locally (${cloudCheck.reason})", false)
                     ClientToolResult.success(safeNote)
                 }
             }
@@ -98,6 +95,6 @@ class MnemoClientTool(
         const val TOOL_NAME = "ask_mnemo"
         const val PARAM_QUERY = "query"
         const val MAX_QUERY_LENGTH = 500
-        const val TOOL_EXECUTION_TIMEOUT_MS = 12_000L
+        const val TOOL_EXECUTION_TIMEOUT_MS = 10_000L
     }
 }

@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from typing import Deque, Dict, Optional
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile, status
 from pydantic import BaseModel, Field, field_validator
 
 # Zero sensitive body logging: configure minimalist operational logger
@@ -252,3 +252,40 @@ async def create_conversation_token(
 
     logger.info("Issued short-lived ConvAI conversation token for agent")
     return {"token": token}
+
+
+@app.post("/v1/stt")
+async def transcribe_speech(
+    file: UploadFile = File(...),
+    model_id: str = Form(default="scribe_v2"),
+    language_code: str = Form(default="en"),
+    _client: str = Depends(verify_bearer_token),
+) -> Dict[str, str]:
+    api_key = _get_elevenlabs_api_key()
+    audio_bytes = await file.read()
+    if not audio_bytes or len(audio_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Audio upload must be between 1 byte and 10 MB.",
+        )
+
+    url = f"{ELEVENLABS_BASE_URL}/v1/speech-to-text"
+    try:
+        async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
+            upstream = await client.post(
+                url,
+                headers={"xi-api-key": api_key},
+                data={"model_id": model_id, "language_code": language_code},
+                files={"file": (file.filename or "audio.wav", audio_bytes, file.content_type or "audio/wav")},
+            )
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="STT request timed out.")
+    except httpx.RequestError:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Unable to reach ElevenLabs STT.")
+
+    if upstream.status_code >= 400:
+        logger.warning("Upstream STT status=%d", upstream.status_code)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Upstream speech transcription failed.")
+
+    data = upstream.json()
+    return {"text": str(data.get("text", "")).strip()}

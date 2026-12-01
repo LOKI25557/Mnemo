@@ -1,6 +1,7 @@
 package com.mnemo.app.feature.voice.core
 
 import android.content.Context
+import com.mnemo.app.feature.voice.provider.HybridSttRouter
 import com.mnemo.app.feature.voice.stt.SpeechTranscriptEvent
 import com.mnemo.app.feature.voice.stt.VoskModelLoader
 import com.mnemo.app.feature.voice.stt.VoskSpeechRecognizer
@@ -12,8 +13,10 @@ import com.mnemo.intelligence.AssistantEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,10 +26,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlin.math.sin
 
 /**
  * High-level coordinator for voice interactions (STT -> Mnemo AssistantEngine -> TTS).
@@ -48,6 +53,30 @@ class VoiceManager(
 
     private val _voiceState = MutableStateFlow(VoiceState.IDLE)
     val voiceState: StateFlow<VoiceState> = _voiceState.asStateFlow()
+
+    private val _audioLevel = MutableStateFlow(0f)
+    val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+
+    private var amplitudePulseJob: Job? = null
+
+    private fun startAmplitudeEnvelope(baseLevel: Float, speedMultiplier: Float) {
+        amplitudePulseJob?.cancel()
+        amplitudePulseJob = managerScope.launch {
+            var phase = 0.0
+            while (isActive) {
+                val mod = (sin(phase) * 0.22 + sin(phase * 1.9) * 0.14).toFloat()
+                _audioLevel.value = (baseLevel + mod).coerceIn(0.06f, 0.96f)
+                phase += 0.35 * speedMultiplier
+                delay(45L)
+            }
+        }
+    }
+
+    private fun stopAmplitudeEnvelope() {
+        amplitudePulseJob?.cancel()
+        amplitudePulseJob = null
+        _audioLevel.value = 0f
+    }
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
@@ -96,10 +125,10 @@ class VoiceManager(
         _finalTranscript.value = ""
         _voiceState.value = VoiceState.LISTENING
 
-        val eventFlow: Flow<SpeechTranscriptEvent> = if (recognizer is VoskSpeechRecognizer) {
-            recognizer.startListeningEvents()
-        } else {
-            recognizer.startListening().map { text ->
+        val eventFlow: Flow<SpeechTranscriptEvent> = when (recognizer) {
+            is VoskSpeechRecognizer -> recognizer.startListeningEvents()
+            is HybridSttRouter -> recognizer.startListeningEvents()
+            else -> recognizer.startListening().map { text ->
                 SpeechTranscriptEvent(text = text, isFinal = true)
             }
         }
@@ -107,9 +136,11 @@ class VoiceManager(
         eventFlow
             .onStart {
                 _voiceState.value = VoiceState.LISTENING
+                startAmplitudeEnvelope(baseLevel = 0.34f, speedMultiplier = 1.15f)
             }
             .onEach { event ->
                 _voiceState.value = VoiceState.PROCESSING
+                _audioLevel.value = if (event.text.isNotBlank()) 0.85f else 0.38f
                 if (event.isFinal) {
                     val accumulated = buildString {
                         if (_finalTranscript.value.isNotBlank()) {
@@ -132,6 +163,7 @@ class VoiceManager(
                 }
             }
             .catch { exception ->
+                stopAmplitudeEnvelope()
                 if (exception is CancellationException) {
                     if (_voiceState.value == VoiceState.LISTENING || _voiceState.value == VoiceState.PROCESSING) {
                         _voiceState.value = VoiceState.IDLE
@@ -143,6 +175,7 @@ class VoiceManager(
                 throw exception
             }
             .onCompletion { cause ->
+                stopAmplitudeEnvelope()
                 if (cause == null && (_voiceState.value == VoiceState.LISTENING || _voiceState.value == VoiceState.PROCESSING)) {
                     _voiceState.value = VoiceState.IDLE
                 }
@@ -154,6 +187,7 @@ class VoiceManager(
      */
     suspend fun stopListening(): String {
         return coordinationMutex.withLock {
+            stopAmplitudeEnvelope()
             recognizer.stopListening()
             if (_voiceState.value == VoiceState.LISTENING || _voiceState.value == VoiceState.PROCESSING) {
                 _voiceState.value = VoiceState.IDLE
@@ -197,6 +231,7 @@ class VoiceManager(
 
             if (speakResponse && result.message.isNotBlank()) {
                 _voiceState.value = VoiceState.SPEAKING
+                startAmplitudeEnvelope(baseLevel = 0.56f, speedMultiplier = 1.45f)
                 try {
                     speaker.speak(result.message)
                 } catch (ttsError: CancellationException) {
@@ -204,6 +239,8 @@ class VoiceManager(
                 } catch (ttsError: Exception) {
                     // Preserve the AssistantResult while surfacing the TTS error cleanly
                     _errorMessage.value = ttsError.message ?: "Speech output unavailable."
+                } finally {
+                    stopAmplitudeEnvelope()
                 }
             }
 
@@ -212,12 +249,14 @@ class VoiceManager(
             }
             result
         } catch (e: CancellationException) {
+            stopAmplitudeEnvelope()
             speaker.stop()
             if (_voiceState.value == VoiceState.THINKING || _voiceState.value == VoiceState.SPEAKING) {
                 _voiceState.value = VoiceState.IDLE
             }
             throw e
         } catch (e: Exception) {
+            stopAmplitudeEnvelope()
             _voiceState.value = VoiceState.ERROR
             _errorMessage.value = e.message ?: "Voice assistant query failed."
             throw e
@@ -234,6 +273,7 @@ class VoiceManager(
             speaker.stop()
             _errorMessage.value = null
             _voiceState.value = VoiceState.SPEAKING
+            startAmplitudeEnvelope(baseLevel = 0.56f, speedMultiplier = 1.45f)
         }
 
         try {
@@ -249,6 +289,7 @@ class VoiceManager(
             _errorMessage.value = e.message ?: "Text-to-speech failed."
             throw e
         } finally {
+            stopAmplitudeEnvelope()
             if (_voiceState.value == VoiceState.SPEAKING) {
                 _voiceState.value = VoiceState.IDLE
             }
@@ -259,6 +300,7 @@ class VoiceManager(
      * Stops active speech playback immediately.
      */
     fun stopSpeaking() {
+        stopAmplitudeEnvelope()
         speaker.stop()
         if (_voiceState.value == VoiceState.SPEAKING) {
             _voiceState.value = VoiceState.IDLE
@@ -270,6 +312,7 @@ class VoiceManager(
      */
     suspend fun stopAll() {
         coordinationMutex.withLock {
+            stopAmplitudeEnvelope()
             speaker.stop()
             recognizer.stopListening()
             _voiceState.value = VoiceState.IDLE

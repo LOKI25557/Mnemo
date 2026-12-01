@@ -84,6 +84,28 @@ class ElevenLabsProxyTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json(), {"token": "conv_tok_123"})
 
+    def test_stt_success_with_mocked_upstream(self) -> None:
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"text": "Call Dad"}
+
+        mock_client = AsyncMock()
+        mock_client.post.return_value = mock_response
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.__aexit__.return_value = None
+
+        with patch.dict(os.environ, {"PROXY_AUTH_TOKEN": "secret-token", "ELEVENLABS_API_KEY": "el-key"}):
+            with patch("main.httpx.AsyncClient", return_value=mock_client):
+                res = self.client.post(
+                    "/v1/stt",
+                    headers={"Authorization": "Bearer secret-token"},
+                    files={"file": ("speech.wav", b"RIFF0000WAVEfmt ", "audio/wav")},
+                    data={"model_id": "scribe_v2", "language_code": "en"},
+                )
+
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"text": "Call Dad"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -187,13 +187,19 @@ fun VoiceSettingsScreen(
                         if (BuildConfig.IS_HYBRID_FLAVOR) {
                             SettingSwitchRow(
                                 title = "Consent: Enhanced Cloud TTS",
-                                subtitle = "Allow sending sanitized answer text to ElevenLabs voice synthesizer",
+                                subtitle = "Allow sending non-confidential answer text to ElevenLabs voice synthesizer",
                                 checked = prefs.hasCloudTtsConsent,
                                 onCheckedChange = consentManager::setCloudTtsConsent
                             )
                             SettingSwitchRow(
+                                title = "Consent: ElevenLabs Scribe STT (Optional)",
+                                subtitle = "Opt-in cloud speech recognition inside Enhanced mode; Private Voice stays local Vosk",
+                                checked = prefs.hasCloudSttConsent,
+                                onCheckedChange = consentManager::setCloudSttConsent
+                            )
+                            SettingSwitchRow(
                                 title = "Consent: Conversational AI Live Agent",
-                                subtitle = "Allow real-time mic/voice session with ask_mnemo tool",
+                                subtitle = "Allow real-time mic/voice session with strict private data blocking on ask_mnemo",
                                 checked = prefs.hasConvAiConsent,
                                 onCheckedChange = consentManager::setConvAiConsent
                             )

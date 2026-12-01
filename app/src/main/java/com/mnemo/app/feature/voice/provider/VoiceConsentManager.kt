@@ -23,6 +23,7 @@ data class CloudVoiceActivityRecord(
 data class VoicePreferencesState(
     val voiceMode: VoiceMode = VoiceMode.PRIVATE_OFFLINE,
     val hasCloudTtsConsent: Boolean = false,
+    val hasCloudSttConsent: Boolean = false,
     val hasConvAiConsent: Boolean = false,
     val allowSensitiveCloudSpeech: Boolean = false,
     val autoFallbackToOffline: Boolean = true,
@@ -65,6 +66,7 @@ class VoiceConsentManager(
         return VoicePreferencesState(
             voiceMode = mode,
             hasCloudTtsConsent = p.getBoolean(KEY_CLOUD_TTS_CONSENT, false),
+            hasCloudSttConsent = p.getBoolean(KEY_CLOUD_STT_CONSENT, false),
             hasConvAiConsent = p.getBoolean(KEY_CONV_AI_CONSENT, false),
             allowSensitiveCloudSpeech = p.getBoolean(KEY_ALLOW_SENSITIVE, false),
             autoFallbackToOffline = p.getBoolean(KEY_AUTO_FALLBACK, true),
@@ -89,6 +91,11 @@ class VoiceConsentManager(
     fun setCloudTtsConsent(granted: Boolean) {
         prefs?.edit()?.putBoolean(KEY_CLOUD_TTS_CONSENT, granted)?.apply()
         _state.update { it.copy(hasCloudTtsConsent = granted) }
+    }
+
+    fun setCloudSttConsent(granted: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_CLOUD_STT_CONSENT, granted)?.apply()
+        _state.update { it.copy(hasCloudSttConsent = granted) }
     }
 
     fun setConvAiConsent(granted: Boolean) {
@@ -196,6 +203,7 @@ class VoiceConsentManager(
         private const val PREFS_FILE_NAME = "mnemo_voice_secure_prefs"
         private const val KEY_VOICE_MODE = "voice_mode"
         private const val KEY_CLOUD_TTS_CONSENT = "cloud_tts_consent"
+        private const val KEY_CLOUD_STT_CONSENT = "cloud_stt_consent"
         private const val KEY_CONV_AI_CONSENT = "conv_ai_consent"
         private const val KEY_ALLOW_SENSITIVE = "allow_sensitive_cloud_speech"
         private const val KEY_AUTO_FALLBACK = "auto_fallback_offline"

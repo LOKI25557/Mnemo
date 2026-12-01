@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mnemo.app.ui.components.MnemoReactiveWaveform
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.Indigo500
 import com.mnemo.app.ui.theme.MnemoTheme
@@ -90,7 +91,7 @@ fun FloatingAssistantOverlay(
     onVoiceClick: () -> Unit = {},
     onStopSpeakingClick: () -> Unit = {}
 ) {
-    MnemoTheme(darkTheme = true) {
+    MnemoTheme(darkTheme = false) {
         if (!uiState.isExpanded) {
             FloatingBubbleView(onClick = onBubbleClick)
         } else {
@@ -279,19 +280,52 @@ fun ExpandedAssistantPanel(
                         .fillMaxWidth()
                         .verticalScroll(scrollState)
                 ) {
-                    if (uiState.isListening) {
+                    if (uiState.isListening || uiState.isSpeaking || uiState.isLoading) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                MnemoReactiveWaveform(
+                                    voiceState = uiState.voiceState,
+                                    amplitude = uiState.audioLevel,
+                                    height = 46.dp
+                                )
+                                val waveStatus = when {
+                                    uiState.partialTranscript.isNotBlank() -> uiState.partialTranscript
+                                    uiState.isListening -> "Listening to you..."
+                                    uiState.isLoading -> "Searching local memory..."
+                                    uiState.isSpeaking -> "Speaking reply..."
+                                    else -> ""
+                                }
+                                if (waveStatus.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = waveStatus,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    uiState.micStatusHint?.let { hint ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Sky400.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, Sky400.copy(alpha = 0.4f)),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 8.dp)
                         ) {
                             Text(
-                                text = uiState.partialTranscript.ifBlank { "Listening offline via Vosk..." },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                text = hint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }

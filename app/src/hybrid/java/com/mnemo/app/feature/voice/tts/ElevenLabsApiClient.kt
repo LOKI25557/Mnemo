@@ -46,7 +46,7 @@ class ElevenLabsApiClient(
         val endpointUrl = if (useProxy) {
             "$proxyUrl/v1/tts"
         } else {
-            "${ElevenLabsConfig.DIRECT_API_BASE_URL}/v1/text-to-speech/$voiceId?output_format=${ElevenLabsConfig.DEFAULT_OUTPUT_FORMAT}"
+            "${ElevenLabsConfig.DIRECT_API_BASE_URL}/v1/text-to-speech/$voiceId?output_format=${ElevenLabsConfig.DEFAULT_OUTPUT_FORMAT}&optimize_streaming_latency=3"
         }
 
         val payload = JSONObject().apply {
@@ -107,6 +107,82 @@ class ElevenLabsApiClient(
             throw ElevenLabsError.HttpFailure(502, "Proxy response missing conversation token.")
         }
         token
+    }
+
+    suspend fun transcribeSpeechWav(
+        wavBytes: ByteArray,
+        languageCode: String = "en",
+        modelId: String = "scribe_v2"
+    ): String = withContext(Dispatchers.IO) {
+        val prefs = consentManager.state.value
+        val proxyUrl = prefs.proxyBaseUrl.trim().trimEnd('/')
+        val proxyToken = consentManager.getProxyAuthToken()
+        val directKey = consentManager.getDirectApiKey()
+
+        val useProxy = proxyUrl.isNotBlank() && proxyToken.isNotBlank()
+        if (!useProxy && directKey.isBlank()) {
+            throw ElevenLabsError.InvalidCredentials(
+                "No ElevenLabs backend proxy or user API key configured in Voice Settings."
+            )
+        }
+
+        val endpointUrl = if (useProxy) {
+            "$proxyUrl/v1/stt"
+        } else {
+            "${ElevenLabsConfig.DIRECT_API_BASE_URL}/v1/speech-to-text"
+        }
+
+        val boundary = "----MnemoSttBoundary${System.currentTimeMillis()}"
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = ElevenLabsConfig.CONNECT_TIMEOUT_MS
+                readTimeout = ElevenLabsConfig.READ_TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty(
+                    if (useProxy) "Authorization" else "xi-api-key",
+                    if (useProxy) "Bearer $proxyToken" else directKey
+                )
+            }
+
+            connection.outputStream.use { out ->
+                val writer = out.bufferedWriter(Charsets.UTF_8)
+                writer.append("--$boundary\r\n")
+                writer.append("Content-Disposition: form-data; name=\"model_id\"\r\n\r\n$modelId\r\n")
+                writer.append("--$boundary\r\n")
+                writer.append("Content-Disposition: form-data; name=\"language_code\"\r\n\r\n$languageCode\r\n")
+                writer.append("--$boundary\r\n")
+                writer.append("Content-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\n")
+                writer.append("Content-Type: audio/wav\r\n\r\n")
+                writer.flush()
+                out.write(wavBytes)
+                out.flush()
+                writer.append("\r\n--$boundary--\r\n")
+                writer.flush()
+            }
+
+            val code = connection.responseCode
+            if (code in 200..299) {
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                return@withContext JSONObject(body).optString("text", "").trim()
+            }
+            throw when (code) {
+                401, 403 -> ElevenLabsError.InvalidCredentials("ElevenLabs STT auth rejected (HTTP $code).")
+                429 -> ElevenLabsError.QuotaExhausted("ElevenLabs STT rate/quota limit reached.")
+                else -> ElevenLabsError.HttpFailure(code, "ElevenLabs STT failed (HTTP $code)")
+            }
+        } catch (e: ElevenLabsError) {
+            throw e
+        } catch (e: SocketTimeoutException) {
+            throw ElevenLabsError.Timeout("ElevenLabs STT timed out.")
+        } catch (e: IOException) {
+            throw ElevenLabsError.NetworkUnavailable("ElevenLabs STT network unavailable: ${e.message}")
+        } finally {
+            connection?.disconnect()
+        }
     }
 
     suspend fun checkProxyHealth(): Boolean = withContext(Dispatchers.IO) {
