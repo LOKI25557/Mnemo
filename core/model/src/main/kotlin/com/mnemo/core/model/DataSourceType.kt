@@ -10,5 +10,7 @@ enum class DataSourceType {
     MESSAGE,
     FILE,
     INSTALLED_APP,
-    CALL_LOG
+    CALL_LOG,
+    EMAIL,
+    PHOTO_ALBUM
 }

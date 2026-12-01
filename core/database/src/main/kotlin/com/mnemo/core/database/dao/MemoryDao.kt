@@ -18,6 +18,9 @@ interface MemoryDao {
     @Query("SELECT * FROM memory_items WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): MemoryEntity?
 
+    @Query("SELECT * FROM memory_items WHERE content_hash = :contentHash LIMIT 1")
+    suspend fun getByContentHash(contentHash: String): MemoryEntity?
+
     @Query("SELECT * FROM memory_items WHERE source_type = :sourceType ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getBySource(sourceType: String, limit: Int): List<MemoryEntity>
 
@@ -65,4 +68,28 @@ interface MemoryDao {
 
     @Query("SELECT COUNT(*) FROM memory_items")
     fun observeCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM memory_items WHERE cloud_eligible = 1 AND user_approved_for_cloud = 1")
+    suspend fun countCloudApproved(): Int
+
+    @Query("""
+        UPDATE memory_items
+        SET cloud_eligible = :cloudEligible,
+            user_approved_for_cloud = :approved,
+            sync_state = :syncState,
+            version = version + 1
+        WHERE id = :id
+    """)
+    suspend fun updateCloudApproval(
+        id: String,
+        cloudEligible: Boolean,
+        approved: Boolean,
+        syncState: String
+    ): Int
+
+    @Query("UPDATE memory_items SET last_accessed_at = :accessedAtMs WHERE id = :id")
+    suspend fun touchLastAccessed(id: String, accessedAtMs: Long)
+
+    @Query("SELECT * FROM memory_items ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecentTemporary(limit: Int): List<MemoryEntity>
 }

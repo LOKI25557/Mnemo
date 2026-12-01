@@ -14,24 +14,35 @@ import com.mnemo.core.model.connector.CalendarConnector
 import com.mnemo.core.model.connector.CallLogConnector
 import com.mnemo.core.model.connector.ContactsConnector
 import com.mnemo.core.model.connector.FilesConnector
+import com.mnemo.core.model.privacy.PrivacyAction
+import com.mnemo.core.model.privacy.SensitivityLevel
+import com.mnemo.core.model.privacy.SyncState
 import com.mnemo.core.model.repository.EmbeddingRepository
 import com.mnemo.core.model.repository.MemoryRepository
 import com.mnemo.core.model.security.AuditLogger
+import com.mnemo.core.model.vault.PrivateVaultRecord
+import com.mnemo.core.model.vault.PrivateVaultRepository
+import com.mnemo.core.security.MnemoPrivacyShield
 
 data class SyncResultSummary(
     val indexedCount: Int,
     val prunedFileCount: Int,
     val sourcesSynced: List<String>,
+    val discardedCriticalCount: Int = 0,
+    val privateVaultCount: Int = 0,
     val completedAtMs: Long = System.currentTimeMillis()
 )
 
 /**
  * Coordinates local memory indexing across authorized on-device connectors,
- * updates semantic embeddings, runs optional commitment extraction, and prunes stale URIs.
+ * enforces [MnemoPrivacyShield] to discard CRITICAL secrets and route CONFIDENTIAL data
+ * exclusively into [PrivateVaultRepository], updates semantic embeddings, and prunes stale URIs.
  */
 class MemoryIngestionPipeline(
     private val context: Context? = null,
     private val memoryRepository: MemoryRepository,
+    private val privateVaultRepository: PrivateVaultRepository? = null,
+    private val privacyShield: MnemoPrivacyShield = MnemoPrivacyShield(),
     private val embeddingRepository: EmbeddingRepository? = null,
     private val connectorSettingDao: ConnectorSettingDao? = null,
     private val contactsConnector: ContactsConnector? = null,
@@ -44,14 +55,83 @@ class MemoryIngestionPipeline(
 
     suspend fun ingestItems(items: List<MemoryItem>, sourceType: DataSourceType, action: String): Int {
         if (items.isEmpty()) return 0
-        memoryRepository.insertAll(items)
-        onItemsIndexed?.invoke(items)
+
+        val generalItems = mutableListOf<MemoryItem>()
+        val privateRecords = mutableListOf<PrivateVaultRecord>()
+        var discardedCritical = 0
+
+        for (item in items) {
+            val evaluation = privacyShield.evaluateMemoryItem(item)
+            val hash = item.metadata["content_hash"]?.takeIf { it.isNotBlank() }
+                ?: MnemoPrivacyShield.computeContentHash(item.sourceType, item.title, item.content)
+
+            when (evaluation.action) {
+                PrivacyAction.DISCARD_SECRET -> {
+                    discardedCritical++
+                }
+                PrivacyAction.STORE_PRIVATE_VAULT -> {
+                    if (privateVaultRepository != null) {
+                        privateRecords += PrivateVaultRecord(
+                            id = item.id,
+                            sourceType = item.sourceType,
+                            title = item.title,
+                            content = item.content,
+                            personName = item.personName,
+                            sourceUri = item.sourceUri,
+                            sourcePackage = item.metadata["package"] ?: item.metadata["source_package"],
+                            sensitivityLevel = evaluation.sensitivityLevel,
+                            contentHash = hash,
+                            createdAt = item.timestamp,
+                            lastAccessedAt = item.indexedAt,
+                            updatedAt = item.indexedAt,
+                            metadata = item.metadata + mapOf(
+                                "sensitivity_level" to evaluation.sensitivityLevel.name,
+                                "content_hash" to hash
+                            )
+                        )
+                    } else {
+                        generalItems += item.copy(
+                            metadata = item.metadata + mapOf(
+                                "sensitivity_level" to evaluation.sensitivityLevel.name,
+                                "cloud_eligible" to "false",
+                                "user_approved_for_cloud" to "false",
+                                "sync_state" to SyncState.LOCAL_ONLY.name,
+                                "content_hash" to hash
+                            )
+                        )
+                    }
+                }
+                PrivacyAction.STORE_TEMPORARY_LOCAL -> {
+                    val approved = evaluation.allowCloudArchive &&
+                        evaluation.sensitivityLevel == SensitivityLevel.CLOUD_ELIGIBLE
+                    generalItems += item.copy(
+                        metadata = item.metadata + mapOf(
+                            "sensitivity_level" to evaluation.sensitivityLevel.name,
+                            "cloud_eligible" to evaluation.allowCloudArchive.toString(),
+                            "user_approved_for_cloud" to approved.toString(),
+                            "sync_state" to if (approved) SyncState.LOCAL_ONLY.name else SyncState.NOT_APPROVED.name,
+                            "content_hash" to hash
+                        )
+                    )
+                }
+            }
+        }
+
+        if (privateRecords.isNotEmpty()) {
+            privateVaultRepository?.insertAll(privateRecords)
+        }
+        if (generalItems.isNotEmpty()) {
+            memoryRepository.insertAll(generalItems)
+            onItemsIndexed?.invoke(generalItems)
+        }
+
+        val acceptedTotal = generalItems.size + privateRecords.size
         auditLogger?.logAccess(
             sourceType = sourceType,
             action = action,
-            details = "Indexed ${items.size} items into encrypted storage"
+            details = "Indexed $acceptedTotal items (general=${generalItems.size}, vault=${privateRecords.size}, discardedSecrets=$discardedCritical)"
         )
-        return items.size
+        return acceptedTotal
     }
 
     suspend fun ingestDocumentUri(uri: Uri): MemoryItem? {

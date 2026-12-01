@@ -12,13 +12,18 @@ import kotlinx.coroutines.flow.update
 data class AppPreferencesState(
     val hasCompletedOnboarding: Boolean = false,
     val isBiometricLockEnabled: Boolean = false,
-    val dataRetentionDays: Int = 30,
-    val preferDarkTheme: Boolean = true,
-    val followSystemTheme: Boolean = false
+    val dataRetentionDays: Int = 7,
+    val futureCloudSyncIntervalHours: Int = 24,
+    val vaultAutoLockTimeoutMs: Long = 300_000L,
+    val preferDarkTheme: Boolean = false,
+    val followSystemTheme: Boolean = false,
+    val excludedNotificationPackages: Set<String> = emptySet(),
+    val flagSecureEnabled: Boolean = true
 )
 
 /**
- * Encrypted storage for app-level onboarding, biometric lock, retention policy, and theme mode.
+ * Encrypted storage for app-level onboarding, biometric lock, retention policy, auto-lock,
+ * future cloud sync cadence (disabled in local-only phase), excluded apps, and theme mode.
  */
 class AppPreferencesManager(
     context: Context? = null,
@@ -32,9 +37,13 @@ class AppPreferencesManager(
         return AppPreferencesState(
             hasCompletedOnboarding = p.getBoolean(KEY_ONBOARDED, false),
             isBiometricLockEnabled = p.getBoolean(KEY_BIOMETRIC_LOCK, false),
-            dataRetentionDays = p.getInt(KEY_RETENTION_DAYS, 30),
-            preferDarkTheme = p.getBoolean(KEY_PREFER_DARK, true),
-            followSystemTheme = p.getBoolean(KEY_FOLLOW_SYSTEM_THEME, false)
+            dataRetentionDays = p.getInt(KEY_RETENTION_DAYS, 7),
+            futureCloudSyncIntervalHours = p.getInt(KEY_SYNC_INTERVAL_HOURS, 24),
+            vaultAutoLockTimeoutMs = p.getLong(KEY_VAULT_LOCK_TIMEOUT_MS, 300_000L),
+            preferDarkTheme = p.getBoolean(KEY_PREFER_DARK, false),
+            followSystemTheme = p.getBoolean(KEY_FOLLOW_SYSTEM_THEME, false),
+            excludedNotificationPackages = p.getStringSet(KEY_EXCLUDED_PACKAGES, emptySet())?.toSet() ?: emptySet(),
+            flagSecureEnabled = p.getBoolean(KEY_FLAG_SECURE, true)
         )
     }
 
@@ -49,8 +58,38 @@ class AppPreferencesManager(
     }
 
     fun setDataRetentionDays(days: Int) {
-        prefs?.edit()?.putInt(KEY_RETENTION_DAYS, days)?.apply()
-        _state.update { it.copy(dataRetentionDays = days) }
+        val sanitized = days.coerceIn(3, 30)
+        prefs?.edit()?.putInt(KEY_RETENTION_DAYS, sanitized)?.apply()
+        _state.update { it.copy(dataRetentionDays = sanitized) }
+    }
+
+    fun setFutureCloudSyncIntervalHours(hours: Int) {
+        val sanitized = if (hours in listOf(6, 12, 24, 48)) hours else 24
+        prefs?.edit()?.putInt(KEY_SYNC_INTERVAL_HOURS, sanitized)?.apply()
+        _state.update { it.copy(futureCloudSyncIntervalHours = sanitized) }
+    }
+
+    fun setVaultAutoLockTimeoutMs(timeoutMs: Long) {
+        val sanitized = timeoutMs.coerceAtLeast(0L)
+        prefs?.edit()?.putLong(KEY_VAULT_LOCK_TIMEOUT_MS, sanitized)?.apply()
+        _state.update { it.copy(vaultAutoLockTimeoutMs = sanitized) }
+    }
+
+    fun setExcludedNotificationPackages(packages: Set<String>) {
+        prefs?.edit()?.putStringSet(KEY_EXCLUDED_PACKAGES, packages)?.apply()
+        _state.update { it.copy(excludedNotificationPackages = packages) }
+    }
+
+    fun toggleExcludedNotificationPackage(packageName: String, excluded: Boolean) {
+        val updated = _state.value.excludedNotificationPackages.toMutableSet().apply {
+            if (excluded) add(packageName) else remove(packageName)
+        }
+        setExcludedNotificationPackages(updated)
+    }
+
+    fun setFlagSecureEnabled(enabled: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_FLAG_SECURE, enabled)?.apply()
+        _state.update { it.copy(flagSecureEnabled = enabled) }
     }
 
     fun setThemePreference(preferDark: Boolean, followSystem: Boolean) {
@@ -71,8 +110,12 @@ class AppPreferencesManager(
         private const val KEY_ONBOARDED = "onboarding_completed"
         private const val KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
         private const val KEY_RETENTION_DAYS = "data_retention_days"
+        private const val KEY_SYNC_INTERVAL_HOURS = "future_sync_interval_hours"
+        private const val KEY_VAULT_LOCK_TIMEOUT_MS = "vault_auto_lock_timeout_ms"
         private const val KEY_PREFER_DARK = "prefer_dark_theme"
         private const val KEY_FOLLOW_SYSTEM_THEME = "follow_system_theme"
+        private const val KEY_EXCLUDED_PACKAGES = "excluded_notification_packages"
+        private const val KEY_FLAG_SECURE = "flag_secure_enabled"
 
         private fun createPrefs(context: Context): SharedPreferences? {
             return try {

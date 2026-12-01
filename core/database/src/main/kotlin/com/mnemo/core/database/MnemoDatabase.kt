@@ -16,6 +16,9 @@ import com.mnemo.core.database.entity.ConnectorSettingEntity
 import com.mnemo.core.database.entity.FtsMemoryEntity
 import com.mnemo.core.database.entity.MemoryEmbeddingEntity
 import com.mnemo.core.database.entity.MemoryEntity
+import com.mnemo.core.database.entity.PersonAlbumMappingEntity
+import com.mnemo.core.database.entity.RelationshipMappingDao
+import com.mnemo.core.database.entity.RelationshipMappingEntity
 import com.mnemo.core.database.entity.ReminderEntity
 import com.mnemo.core.database.migration.DatabasePlaintextMigrator
 import com.mnemo.core.database.security.DatabaseEncryptionKeyProvider
@@ -37,9 +40,11 @@ import java.util.concurrent.atomic.AtomicInteger
         FtsMemoryEntity::class,
         ReminderEntity::class,
         MemoryEmbeddingEntity::class,
-        ConnectorSettingEntity::class
+        ConnectorSettingEntity::class,
+        RelationshipMappingEntity::class,
+        PersonAlbumMappingEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MnemoDatabase : RoomDatabase() {
@@ -48,6 +53,13 @@ abstract class MnemoDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun memoryEmbeddingDao(): MemoryEmbeddingDao
     abstract fun connectorSettingDao(): ConnectorSettingDao
+    abstract fun relationshipMappingDao(): RelationshipMappingDao
+
+    fun runMaintenance() {
+        try {
+            openHelper.writableDatabase.execSQL("PRAGMA optimize")
+        } catch (_: Exception) {}
+    }
 
     companion object {
         const val DATABASE_NAME = "mnemo_local.db"
@@ -107,6 +119,51 @@ abstract class MnemoDatabase : RoomDatabase() {
                     """.trimIndent()
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_connector_settings_enabled` ON `connector_settings` (`enabled`)")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `last_accessed_at` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `sensitivity_level` TEXT NOT NULL DEFAULT 'GENERAL_PRIVATE'")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `content_hash` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `retention_eligible` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `cloud_eligible` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `user_approved_for_cloud` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `sync_state` TEXT NOT NULL DEFAULT 'LOCAL_ONLY'")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `archived_at` INTEGER")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `version` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_items_content_hash` ON `memory_items` (`content_hash`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_items_sync_state` ON `memory_items` (`sync_state`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `relationship_mappings` (
+                        `alias_key` TEXT NOT NULL,
+                        `alias_display` TEXT NOT NULL,
+                        `contact_id` TEXT NOT NULL,
+                        `contact_name` TEXT NOT NULL,
+                        `phone_number` TEXT,
+                        `confirmed_by_user` INTEGER NOT NULL,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`alias_key`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `person_album_mappings` (
+                        `mapping_id` TEXT NOT NULL,
+                        `alias_key` TEXT NOT NULL,
+                        `alias_display` TEXT NOT NULL,
+                        `album_name` TEXT NOT NULL,
+                        `bucket_id` TEXT,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`mapping_id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_person_album_mappings_alias_key` ON `person_album_mappings` (`alias_key`)")
             }
         }
 
@@ -291,7 +348,7 @@ abstract class MnemoDatabase : RoomDatabase() {
                 DATABASE_NAME
             )
                 .openHelperFactory(openHelperFactory)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
 
@@ -312,7 +369,7 @@ abstract class MnemoDatabase : RoomDatabase() {
                 dbName
             )
                 .openHelperFactory(openHelperFactory)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
 
@@ -325,7 +382,7 @@ abstract class MnemoDatabase : RoomDatabase() {
                 context.applicationContext,
                 MnemoDatabase::class.java
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .allowMainThreadQueries()
                 .build()
         }

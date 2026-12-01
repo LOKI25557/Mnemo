@@ -33,9 +33,12 @@ import com.mnemo.connectors.framework.ConnectorRegistry
 import com.mnemo.connectors.framework.DefaultConnectorRegistrar
 import com.mnemo.connectors.framework.StoredConnectorConfig
 import com.mnemo.core.database.MnemoDatabase
+import com.mnemo.core.database.PrivateVaultDatabase
 import com.mnemo.core.database.entity.ConnectorSettingEntity
 import com.mnemo.core.database.repository.RoomEmbeddingRepository
 import com.mnemo.core.database.repository.RoomMemoryRepository
+import com.mnemo.core.database.repository.RoomPrivateVaultRepository
+import com.mnemo.core.database.repository.RoomRelationshipMappingRepository
 import com.mnemo.core.database.repository.RoomReminderRepository
 import com.mnemo.core.database.security.DatabaseEncryptionKeyProvider
 import com.mnemo.core.database.security.KeystoreDatabaseEncryptionKeyProvider
@@ -44,6 +47,8 @@ import com.mnemo.core.model.AssistantResult
 import com.mnemo.core.model.DataSourceType
 import com.mnemo.core.model.ReminderStatus
 import com.mnemo.core.model.SourceReference
+import com.mnemo.core.model.cloud.DisabledCloudArchiveRepository
+import com.mnemo.core.model.cloud.FutureCloudArchiveRepository
 import com.mnemo.core.model.connector.CalendarConnector
 import com.mnemo.core.model.connector.CallLogConnector
 import com.mnemo.core.model.connector.ContactsConnector
@@ -57,10 +62,14 @@ import com.mnemo.core.model.security.AuditLogger
 import com.mnemo.core.model.security.BiometricAuthManager
 import com.mnemo.core.model.security.KeyStoreProvider
 import com.mnemo.core.model.security.SecureEraser
+import com.mnemo.core.model.vault.PrivateVaultRepository
+import com.mnemo.core.model.vault.RelationshipMappingRepository
 import com.mnemo.core.security.AndroidKeyStoreProvider
 import com.mnemo.core.security.MnemoBiometricManager
+import com.mnemo.core.security.MnemoPrivacyShield
 import com.mnemo.core.security.PermissionStateHelper
 import com.mnemo.core.security.SecureEraserImpl
+import com.mnemo.core.security.VaultLockManager
 import com.mnemo.intelligence.AssistantEngine
 import com.mnemo.intelligence.context.ConversationContextManager
 import com.mnemo.intelligence.context.RelativeDateParser
@@ -97,13 +106,50 @@ class AppContainer(val context: Context) {
         KeystoreDatabaseEncryptionKeyProvider(context, keyStoreProvider)
     }
 
-    // 1. Database & Storage Layer (Nikhi)
+    val privateVaultKeyProvider: DatabaseEncryptionKeyProvider by lazy {
+        KeystoreDatabaseEncryptionKeyProvider(
+            context = context,
+            keyStoreProvider = keyStoreProvider,
+            keyFileName = KeystoreDatabaseEncryptionKeyProvider.PRIVATE_VAULT_KEY_FILE_NAME,
+            keyAlias = KeyStoreProvider.PRIVATE_VAULT_KEY_ALIAS
+        )
+    }
+
+    val privacyShield: MnemoPrivacyShield by lazy {
+        MnemoPrivacyShield { appPreferencesManager.state.value.excludedNotificationPackages }
+    }
+
+    val vaultLockManager: VaultLockManager by lazy {
+        VaultLockManager(
+            initialLocked = appPreferencesManager.state.value.isBiometricLockEnabled,
+            initialTimeoutMs = appPreferencesManager.state.value.vaultAutoLockTimeoutMs
+        )
+    }
+
+    // 1. Database & Dual Memory Vault Layer
     val database: MnemoDatabase by lazy {
         MnemoDatabase.getInstance(context, databaseKeyProvider)
     }
 
+    val privateVaultDatabase: PrivateVaultDatabase by lazy {
+        PrivateVaultDatabase.getInstance(context, privateVaultKeyProvider)
+    }
+
     val memoryRepository: MemoryRepository by lazy {
         RoomMemoryRepository(database.memoryDao())
+    }
+
+    val privateVaultRepository: PrivateVaultRepository by lazy {
+        RoomPrivateVaultRepository(privateVaultDatabase.privateVaultDao())
+    }
+
+    val relationshipMappingRepository: RelationshipMappingRepository by lazy {
+        RoomRelationshipMappingRepository(database.relationshipMappingDao())
+    }
+
+    // Future-ready cloud archive repository (local-only disabled implementation; zero dependency on PrivateVaultRepository)
+    val futureCloudArchiveRepository: FutureCloudArchiveRepository by lazy {
+        DisabledCloudArchiveRepository()
     }
 
     val reminderRepository: ReminderRepository by lazy {
@@ -127,10 +173,21 @@ class AppContainer(val context: Context) {
             context = context,
             memoryRepository = memoryRepository,
             keyStoreProvider = keyStoreProvider,
-            startWipeCoordinator = { MnemoDatabase.startWipe() },
-            onBeforeWipe = { MnemoDatabase.closeInstance() },
-            finishWipeCoordinator = { MnemoDatabase.finishWipe() },
+            startWipeCoordinator = {
+                MnemoDatabase.startWipe() && PrivateVaultDatabase.startWipe()
+            },
+            onBeforeWipe = {
+                MnemoDatabase.closeInstance()
+                PrivateVaultDatabase.closeInstance()
+            },
+            finishWipeCoordinator = {
+                PrivateVaultDatabase.finishWipe()
+                MnemoDatabase.finishWipe()
+            },
             onWipeAdditionalStores = {
+                privateVaultRepository.deleteAll()
+                database.relationshipMappingDao().deleteAllRelationships()
+                database.relationshipMappingDao().deleteAllPersonAlbums()
                 reminderRepository.deleteAll()
                 embeddingRepository.deleteAll()
                 database.connectorSettingDao().deleteAll()
@@ -275,6 +332,8 @@ class AppContainer(val context: Context) {
         MemoryIngestionPipeline(
             context = context,
             memoryRepository = memoryRepository,
+            privateVaultRepository = privateVaultRepository,
+            privacyShield = privacyShield,
             embeddingRepository = embeddingRepository,
             connectorSettingDao = database.connectorSettingDao(),
             contactsConnector = contactsConnector,

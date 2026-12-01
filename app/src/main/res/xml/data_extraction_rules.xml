@@ -8,7 +8,10 @@
         <exclude domain="sharedpref" />
     </cloud-backup>
     <device-to-device-backup>
-        <!-- Local encrypted transfer can be permitted under user control -->
+        <!-- Exclude Private Vault, local DBs, Keystore envelopes, and encrypted prefs from unapproved device transfers -->
+        <exclude domain="root" />
+        <exclude domain="file" />
         <exclude domain="database" />
+        <exclude domain="sharedpref" />
     </device-to-device-backup>
 </data-extraction-rules>

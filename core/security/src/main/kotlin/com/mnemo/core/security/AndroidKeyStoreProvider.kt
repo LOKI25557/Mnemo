@@ -117,12 +117,15 @@ class AndroidKeyStoreProvider : KeyStoreProvider {
         )
     }
 
-    override fun encrypt(plainText: ByteArray): ByteArray {
+    override fun encrypt(plainText: ByteArray): ByteArray =
+        encryptWithAlias(KeyStoreProvider.DEFAULT_KEY_ALIAS, plainText)
+
+    override fun encryptWithAlias(alias: String, plainText: ByteArray): ByteArray {
         require(plainText.isNotEmpty()) { "Plaintext to encrypt must not be empty" }
         synchronized(lock) {
-            ensureMasterKeyExists(KeyStoreProvider.DEFAULT_KEY_ALIAS)
-            val key = resolveSecretKey(KeyStoreProvider.DEFAULT_KEY_ALIAS)
-                ?: throw IllegalStateException("Master key not found in Android Keystore")
+            ensureMasterKeyExists(alias)
+            val key = resolveSecretKey(alias)
+                ?: throw IllegalStateException("Key '$alias' not found in Android Keystore")
 
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
@@ -137,11 +140,14 @@ class AndroidKeyStoreProvider : KeyStoreProvider {
         }
     }
 
-    override fun decrypt(cipherText: ByteArray): ByteArray {
+    override fun decrypt(cipherText: ByteArray): ByteArray =
+        decryptWithAlias(KeyStoreProvider.DEFAULT_KEY_ALIAS, cipherText)
+
+    override fun decryptWithAlias(alias: String, cipherText: ByteArray): ByteArray {
         require(cipherText.size > GCM_IV_LENGTH) { "Ciphertext too short to contain IV and auth tag" }
         synchronized(lock) {
-            val key = resolveSecretKey(KeyStoreProvider.DEFAULT_KEY_ALIAS)
-                ?: throw IllegalStateException("Master key not found in Android Keystore")
+            val key = resolveSecretKey(alias)
+                ?: throw IllegalStateException("Key '$alias' not found in Android Keystore")
 
             val iv = ByteArray(GCM_IV_LENGTH)
             val actualCipherText = ByteArray(cipherText.size - GCM_IV_LENGTH)

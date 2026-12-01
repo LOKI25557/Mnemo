@@ -68,8 +68,9 @@ class SecureEraserImpl(
                 onBeforeWipe?.invoke()
             } catch (_: Exception) {}
 
-            // Step 4: Overwrite and delete all database files, companion journals, and migration state
+            // Step 4: Overwrite and delete all database files (Temporary General + Private Vault), journals, and key envelopes
             val dbFile = context.getDatabasePath(DATABASE_NAME)
+            val privateVaultDbFile = context.getDatabasePath(PRIVATE_VAULT_DATABASE_NAME)
             val parent = dbFile.parentFile ?: context.filesDir
             val filesToWipe = listOf(
                 dbFile,
@@ -80,8 +81,15 @@ class SecureEraserImpl(
                 File(parent, "$DATABASE_NAME.plaintext_backup-shm"),
                 File(parent, "$DATABASE_NAME.migration_state"),
                 File(parent, "$DATABASE_NAME.migration_state.tmp"),
+                privateVaultDbFile,
+                File(parent, "$PRIVATE_VAULT_DATABASE_NAME-wal"),
+                File(parent, "$PRIVATE_VAULT_DATABASE_NAME-shm"),
                 File(context.filesDir, "security/mnemo_db_passphrase.bin"),
-                File(context.filesDir, "security/mnemo_db_passphrase.bin.tmp")
+                File(context.filesDir, "security/mnemo_db_passphrase.bin.tmp"),
+                File(context.filesDir, "security/mnemo_private_vault_passphrase.bin"),
+                File(context.filesDir, "security/mnemo_private_vault_passphrase.bin.tmp"),
+                File(context.filesDir, "security/mnemo_gmail_oauth.bin"),
+                File(context.filesDir, "security/mnemo_gmail_oauth.bin.tmp")
             )
 
             var allFilesCleaned = true
@@ -95,10 +103,14 @@ class SecureEraserImpl(
             }
 
             // Step 5: Revoke master keys in Android Keystore (Cryptographic Erasure)
-            val keystoreKeyDeleted = keyStoreProvider?.deleteKey(KeyStoreProvider.DEFAULT_KEY_ALIAS) ?: true
+            val keystoreKeyDeleted = (keyStoreProvider?.deleteKey(KeyStoreProvider.DEFAULT_KEY_ALIAS) ?: true) &&
+                (keyStoreProvider?.deleteKey(KeyStoreProvider.PRIVATE_VAULT_KEY_ALIAS) ?: true) &&
+                (keyStoreProvider?.deleteKey(KeyStoreProvider.GMAIL_OAUTH_KEY_ALIAS) ?: true)
             val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val aliasesToRevoke = listOf(
                 KeyStoreProvider.DEFAULT_KEY_ALIAS,
+                KeyStoreProvider.PRIVATE_VAULT_KEY_ALIAS,
+                KeyStoreProvider.GMAIL_OAUTH_KEY_ALIAS,
                 "mnemo_master_database_key",
                 "mnemo_db_master_key"
             )
@@ -142,5 +154,6 @@ class SecureEraserImpl(
 
     companion object {
         const val DATABASE_NAME = "mnemo_local.db"
+        const val PRIVATE_VAULT_DATABASE_NAME = "mnemo_private_vault.db"
     }
 }

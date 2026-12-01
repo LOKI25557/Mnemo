@@ -30,6 +30,16 @@ interface KeyStoreProvider {
     fun decrypt(cipherText: ByteArray): ByteArray
 
     /**
+     * Encrypts plaintext bytes using authenticated AES-GCM cipher under a specific [alias].
+     */
+    fun encryptWithAlias(alias: String, plainText: ByteArray): ByteArray = encrypt(plainText)
+
+    /**
+     * Decrypts ciphertext bytes using authenticated AES-GCM cipher under a specific [alias].
+     */
+    fun decryptWithAlias(alias: String, cipherText: ByteArray): ByteArray = decrypt(cipherText)
+
+    /**
      * Permanently revokes and deletes the master key entry from Android Keystore.
      * Used for cryptographic erasure during application reset or secure data wipe.
      *
@@ -40,10 +50,20 @@ interface KeyStoreProvider {
 
     companion object {
         /**
-         * Authoritative master key alias used for envelope encryption of the database passphrase.
+         * Authoritative master key alias used for envelope encryption of the general database passphrase.
          * All generation, encryption, decryption, invalidation, and erasure MUST reference this alias.
          */
         const val DEFAULT_KEY_ALIAS = "mnemo_database_master_key"
+
+        /**
+         * Dedicated hardware-backed key alias strictly reserved for Private Memory Vault database encryption.
+         */
+        const val PRIVATE_VAULT_KEY_ALIAS = "mnemo_private_vault_master_key"
+
+        /**
+         * Dedicated hardware-backed key alias strictly reserved for Google OAuth token encryption.
+         */
+        const val GMAIL_OAUTH_KEY_ALIAS = "mnemo_gmail_oauth_master_key"
 
         /**
          * Legacy key aliases recognized for backward compatibility and sanitization during secure wipe.

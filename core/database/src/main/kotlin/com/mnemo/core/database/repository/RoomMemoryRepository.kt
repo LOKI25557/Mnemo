@@ -20,15 +20,60 @@ class RoomMemoryRepository(
 
     override suspend fun insert(item: MemoryItem) {
         MnemoDatabase.withOperation {
-            memoryDao.insert(MemoryEntity.fromDomainModel(item))
+            val entity = MemoryEntity.fromDomainModel(item)
+            val existingByHash = memoryDao.getByContentHash(entity.contentHash)
+            val target = if (existingByHash != null && existingByHash.id != entity.id) {
+                entity.copy(
+                    id = existingByHash.id,
+                    version = existingByHash.version + 1
+                )
+            } else {
+                entity
+            }
+            memoryDao.insert(target)
         }
     }
 
     override suspend fun insertAll(items: List<MemoryItem>) {
+        if (items.isEmpty()) return
         MnemoDatabase.withOperation {
-            memoryDao.insertAll(items.map { MemoryEntity.fromDomainModel(it) })
+            val entities = items.map { item ->
+                val entity = MemoryEntity.fromDomainModel(item)
+                val existingByHash = memoryDao.getByContentHash(entity.contentHash)
+                if (existingByHash != null && existingByHash.id != entity.id) {
+                    entity.copy(id = existingByHash.id, version = existingByHash.version + 1)
+                } else {
+                    entity
+                }
+            }
+            memoryDao.insertAll(entities)
         }
     }
+
+    suspend fun getTemporaryRecords(limit: Int = 500) =
+        MnemoDatabase.withOperation {
+            memoryDao.getRecentTemporary(limit).map { it.toTemporaryRecord() }
+        }
+
+    suspend fun countCloudApproved(): Int =
+        MnemoDatabase.withOperation {
+            memoryDao.countCloudApproved()
+        }
+
+    suspend fun setCloudApproval(id: String, approved: Boolean): Boolean =
+        MnemoDatabase.withOperation {
+            val state = if (approved) {
+                com.mnemo.core.model.privacy.SyncState.LOCAL_ONLY.name
+            } else {
+                com.mnemo.core.model.privacy.SyncState.NOT_APPROVED.name
+            }
+            memoryDao.updateCloudApproval(
+                id = id,
+                cloudEligible = approved,
+                approved = approved,
+                syncState = state
+            ) > 0
+        }
 
     override suspend fun search(query: String, limit: Int): List<MemoryItem> {
         val trimmed = query.trim()

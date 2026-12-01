@@ -22,14 +22,16 @@ import java.util.Arrays
 class KeystoreDatabaseEncryptionKeyProvider(
     private val filesDir: File,
     private val keyStoreProvider: KeyStoreProvider,
-    private val keyFileName: String = DEFAULT_KEY_FILE_NAME
+    private val keyFileName: String = DEFAULT_KEY_FILE_NAME,
+    private val keyAlias: String = KeyStoreProvider.DEFAULT_KEY_ALIAS
 ) : DatabaseEncryptionKeyProvider {
 
     constructor(
         context: Context,
         keyStoreProvider: KeyStoreProvider,
-        keyFileName: String = DEFAULT_KEY_FILE_NAME
-    ) : this(context.filesDir, keyStoreProvider, keyFileName)
+        keyFileName: String = DEFAULT_KEY_FILE_NAME,
+        keyAlias: String = KeyStoreProvider.DEFAULT_KEY_ALIAS
+    ) : this(context.filesDir, keyStoreProvider, keyFileName, keyAlias)
 
     private val lock = Any()
 
@@ -79,7 +81,7 @@ class KeystoreDatabaseEncryptionKeyProvider(
             "Passphrase must be exactly $PASSPHRASE_BYTE_LENGTH bytes (256 bits)"
         }
         synchronized(lock) {
-            val encryptedBytes = keyStoreProvider.encrypt(newPassphrase)
+            val encryptedBytes = keyStoreProvider.encryptWithAlias(keyAlias, newPassphrase)
             writeKeyFileAtomically(encryptedBytes)
         }
     }
@@ -90,7 +92,7 @@ class KeystoreDatabaseEncryptionKeyProvider(
         secureRandom.nextBytes(rawPassphrase)
 
         try {
-            val encryptedPayload = keyStoreProvider.encrypt(rawPassphrase)
+            val encryptedPayload = keyStoreProvider.encryptWithAlias(keyAlias, rawPassphrase)
             writeKeyFileAtomically(encryptedPayload)
             return rawPassphrase.copyOf()
         } catch (e: Exception) {
@@ -174,7 +176,7 @@ class KeystoreDatabaseEncryptionKeyProvider(
         }
 
         val decrypted = try {
-            keyStoreProvider.decrypt(encryptedPayload)
+            keyStoreProvider.decryptWithAlias(keyAlias, encryptedPayload)
         } catch (e: Exception) {
             throw KeyAuthenticationException(
                 "Failed to decrypt database passphrase with Keystore. Key invalid or data corrupted: ${e.message}",
@@ -262,6 +264,7 @@ class KeystoreDatabaseEncryptionKeyProvider(
 
     companion object {
         const val DEFAULT_KEY_FILE_NAME = "mnemo_db_passphrase.bin"
+        const val PRIVATE_VAULT_KEY_FILE_NAME = "mnemo_private_vault_passphrase.bin"
         private const val KEY_DIR_NAME = "security"
         private const val KEY_FILE_MAGIC = "MNEMO_KEY_V1"
         const val PASSPHRASE_BYTE_LENGTH = 32 // 256 bits for AES-256 SQLCipher

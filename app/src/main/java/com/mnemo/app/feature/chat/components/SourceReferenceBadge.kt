@@ -14,10 +14,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Source
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +50,8 @@ fun SourceReferenceBadge(
         DataSourceType.FILE -> Icons.Default.Folder to Color(0xFFF59E0B)
         DataSourceType.INSTALLED_APP -> Icons.Default.PhoneAndroid to Sky400
         DataSourceType.CALL_LOG -> Icons.Default.Phone to Color(0xFF06B6D4)
+        DataSourceType.EMAIL -> Icons.Default.Email to Color(0xFFEA4335)
+        DataSourceType.PHOTO_ALBUM -> Icons.Default.PhotoLibrary to Color(0xFFEC4899)
     }
 
     Surface(
