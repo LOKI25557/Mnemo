@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.app.feature.voice.core.VoiceState
+import com.mnemo.app.feature.voice.stt.VoskModelLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +18,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel managing interactions and state for the Phase 1 Offline Voice testing screen.
+ * ViewModel managing interactions and state for the Offline Voice Assistant screen
+ * (Phase 1 offline STT/TTS + Phase 2 Loki AssistantEngine voice pipeline).
  */
 class VoiceTestViewModel(
     private val voiceManager: VoiceManager,
@@ -27,6 +30,7 @@ class VoiceTestViewModel(
     val uiState: StateFlow<VoiceTestUiState> = _uiState.asStateFlow()
 
     private var activeListeningJob: Job? = null
+    private var activePipelineJob: Job? = null
 
     init {
         refreshHardwareDiagnostics()
@@ -38,9 +42,37 @@ class VoiceTestViewModel(
         }
 
         viewModelScope.launch {
+            voiceManager.modelLoadState.collect { loadState ->
+                _uiState.update { it.copy(modelLoadState = loadState) }
+                if (loadState == VoskModelLoader.ModelLoadState.READY) {
+                    refreshHardwareDiagnostics()
+                }
+            }
+        }
+
+        viewModelScope.launch {
             voiceManager.errorMessage.collect { error ->
                 if (error != null) {
                     _uiState.update { it.copy(errorMessage = error) }
+                }
+            }
+        }
+
+        // Pre-extract/load bundled Vosk model off the main thread on first open
+        if (voiceManager.isModelAvailable()) {
+            viewModelScope.launch {
+                try {
+                    _uiState.update { it.copy(statusMessage = "Preparing offline Vosk speech model...") }
+                    voiceManager.preloadModel()
+                    refreshHardwareDiagnostics()
+                    _uiState.update { it.copy(statusMessage = "Offline speech model ready.") }
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            errorMessage = e.message ?: "Failed to load offline Vosk model.",
+                            statusMessage = null
+                        )
+                    }
                 }
             }
         }
@@ -52,10 +84,10 @@ class VoiceTestViewModel(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
 
-        val isModelAvailable = voiceManager.modelLoader.isModelAvailable()
-        val modelPath = voiceManager.modelLoader.getDetectedModelPath()
+        val isModelAvailable = voiceManager.isModelAvailable()
+        val modelPath = voiceManager.getDetectedModelPath()
         val isTtsAvailable = voiceManager.speaker.isAvailable()
-        val voiceName = voiceManager.speaker.getSelectedVoiceName()
+        val voiceName = voiceManager.getSelectedVoiceName()
 
         _uiState.update {
             it.copy(
@@ -83,6 +115,10 @@ class VoiceTestViewModel(
         }
     }
 
+    fun setAutoAskLokiEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isAutoAskLokiEnabled = enabled) }
+    }
+
     fun startListening() {
         if (!_uiState.value.isMicPermissionGranted) {
             _uiState.update {
@@ -105,7 +141,12 @@ class VoiceTestViewModel(
         }
 
         clearError()
-        _uiState.update { it.copy(statusMessage = "Listening for offline speech...") }
+        _uiState.update {
+            it.copy(
+                recognizedText = "",
+                statusMessage = "Listening for offline speech..."
+            )
+        }
 
         activeListeningJob?.cancel()
         activeListeningJob = viewModelScope.launch {
@@ -118,6 +159,8 @@ class VoiceTestViewModel(
                         )
                     }
                 }
+            } catch (_: CancellationException) {
+                // Normal cancellation when user stops listening
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -129,12 +172,70 @@ class VoiceTestViewModel(
         }
     }
 
-    fun stopListening() {
+    fun stopListening(submitToLoki: Boolean = _uiState.value.isAutoAskLokiEnabled) {
         activeListeningJob?.cancel()
         activeListeningJob = null
         viewModelScope.launch {
             voiceManager.stopListening()
-            _uiState.update { it.copy(statusMessage = "Listening stopped.") }
+            val transcript = _uiState.value.recognizedText.trim()
+            if (submitToLoki && transcript.isNotBlank()) {
+                askLokiWithTranscript(transcript)
+            } else {
+                _uiState.update {
+                    it.copy(
+                        statusMessage = if (transcript.isBlank()) {
+                            "Listening stopped (no speech detected)."
+                        } else {
+                            "Listening stopped."
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun askLokiWithTranscript(transcript: String = _uiState.value.recognizedText) {
+        val cleanQuery = transcript.trim()
+        if (cleanQuery.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    statusMessage = "No speech recognized. Please speak a question first."
+                )
+            }
+            return
+        }
+
+        clearError()
+        activePipelineJob?.cancel()
+        activePipelineJob = viewModelScope.launch {
+            try {
+                _uiState.update {
+                    it.copy(statusMessage = "Thinking with Loki on-device...")
+                }
+                val result = voiceManager.processVoiceQuery(
+                    query = cleanQuery,
+                    speakResponse = true
+                )
+                _uiState.update {
+                    it.copy(
+                        assistantResponse = result.message,
+                        statusMessage = if (result.isSuccess) {
+                            "Loki response completed."
+                        } else {
+                            result.error?.message ?: "Loki could not complete the request."
+                        }
+                    )
+                }
+            } catch (_: CancellationException) {
+                _uiState.update { it.copy(statusMessage = "Voice interaction cancelled.") }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        errorMessage = e.message ?: "Voice assistant interaction failed.",
+                        statusMessage = null
+                    )
+                }
+            }
         }
     }
 
@@ -157,10 +258,13 @@ class VoiceTestViewModel(
         clearError()
         _uiState.update { it.copy(statusMessage = "Synthesizing text aloud offline...") }
 
-        viewModelScope.launch {
+        activePipelineJob?.cancel()
+        activePipelineJob = viewModelScope.launch {
             try {
                 voiceManager.speak(trimmed)
                 _uiState.update { it.copy(statusMessage = "Speech playback completed.") }
+            } catch (_: CancellationException) {
+                _uiState.update { it.copy(statusMessage = "Speech stopped.") }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -173,12 +277,30 @@ class VoiceTestViewModel(
     }
 
     fun stopSpeaking() {
+        activePipelineJob?.cancel()
+        activePipelineJob = null
         voiceManager.stopSpeaking()
         _uiState.update { it.copy(statusMessage = "Speech stopped.") }
     }
 
+    fun stopAll() {
+        activeListeningJob?.cancel()
+        activeListeningJob = null
+        activePipelineJob?.cancel()
+        activePipelineJob = null
+        viewModelScope.launch {
+            voiceManager.stopAll()
+        }
+    }
+
     fun clearTranscript() {
-        _uiState.update { it.copy(recognizedText = "", statusMessage = null) }
+        _uiState.update {
+            it.copy(
+                recognizedText = "",
+                assistantResponse = "",
+                statusMessage = null
+            )
+        }
     }
 
     fun clearError() {
@@ -189,6 +311,9 @@ class VoiceTestViewModel(
     override fun onCleared() {
         super.onCleared()
         activeListeningJob?.cancel()
-        voiceManager.release()
+        activePipelineJob?.cancel()
+        viewModelScope.launch {
+            voiceManager.stopAll()
+        }
     }
 }

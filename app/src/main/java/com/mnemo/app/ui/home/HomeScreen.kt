@@ -75,15 +75,11 @@ fun HomeScreen(
     onNavigateToChat: () -> Unit,
     onNavigateToMemories: () -> Unit,
     onNavigateToDiagnostics: () -> Unit,
-<<<<<<< HEAD
+    onNavigateToVoiceTest: () -> Unit = {},
     onDeleteRecentMemory: (String) -> Unit = {},
     onToggleFloatingBubble: (Boolean) -> Unit = {},
     onRequestOverlayPermission: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {}
-=======
-    onNavigateToVoiceTest: () -> Unit = {},
-    onDeleteRecentMemory: (String) -> Unit = {}
->>>>>>> origin/dev
 ) {
     val features = listOf(
         FeatureCardItem(

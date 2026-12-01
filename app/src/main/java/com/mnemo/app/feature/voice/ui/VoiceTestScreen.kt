@@ -29,9 +29,10 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -39,26 +40,34 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.mnemo.app.feature.voice.core.VoiceState
+import com.mnemo.app.feature.voice.stt.VoskModelLoader
 import com.mnemo.app.ui.theme.Emerald500
+import com.mnemo.app.ui.theme.Indigo500
 import com.mnemo.app.ui.theme.Sky400
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,9 +76,12 @@ fun VoiceTestScreen(
     uiState: VoiceTestUiState,
     onStartListening: () -> Unit,
     onStopListening: () -> Unit,
+    onAskLoki: () -> Unit,
+    onToggleAutoAskLoki: (Boolean) -> Unit,
     onInputTextChanged: (String) -> Unit,
     onSpeakText: (String) -> Unit,
     onStopSpeaking: () -> Unit,
+    onStopAll: () -> Unit,
     onClearTranscript: () -> Unit,
     onClearError: () -> Unit,
     onRefreshDiagnostics: () -> Unit,
@@ -77,6 +89,19 @@ fun VoiceTestScreen(
     onNavigateBack: () -> Unit
 ) {
     val clipboardManager = LocalClipboardManager.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                onStopAll()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -134,6 +159,7 @@ fun VoiceTestScreen(
             item {
                 VoiceStateBanner(
                     state = uiState.voiceState,
+                    modelLoadState = uiState.modelLoadState,
                     statusMessage = uiState.statusMessage
                 )
             }
@@ -261,6 +287,12 @@ fun VoiceTestScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         OutlinedButton(
+                                            onClick = onAskLoki,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(text = "Ask Loki", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        OutlinedButton(
                                             onClick = {
                                                 clipboardManager.setText(AnnotatedString(uiState.recognizedText))
                                             },
@@ -279,7 +311,25 @@ fun VoiceTestScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Auto-send speech to Loki & speak reply",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Switch(
+                                checked = uiState.isAutoAskLokiEnabled,
+                                onCheckedChange = onToggleAutoAskLoki
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         // Mic Controls
                         Row(
@@ -297,6 +347,8 @@ fun VoiceTestScreen(
                                             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
                                     },
+                                    enabled = uiState.modelLoadState != VoskModelLoader.ModelLoadState.EXTRACTING &&
+                                        uiState.voiceState != VoiceState.THINKING,
                                     modifier = Modifier.weight(1f),
                                     colors = ButtonDefaults.buttonColors(containerColor = Sky400)
                                 ) {
@@ -312,9 +364,49 @@ fun VoiceTestScreen(
                                 ) {
                                     Icon(imageVector = Icons.Default.MicOff, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Stop Listening")
+                                    Text(if (uiState.isAutoAskLokiEnabled) "Stop & Ask Loki" else "Stop Listening")
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // 3b. Loki AI Voice Response Card (Phase 2)
+            item {
+                AnimatedVisibility(visible = uiState.assistantResponse.isNotBlank() || uiState.voiceState == VoiceState.THINKING) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = Indigo500.copy(alpha = 0.08f)
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Psychology,
+                                    contentDescription = null,
+                                    tint = Indigo500,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Loki Response (On-Device)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (uiState.voiceState == VoiceState.THINKING) {
+                                    "Processing your question on-device..."
+                                } else {
+                                    uiState.assistantResponse
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
                 }
@@ -338,7 +430,7 @@ fun VoiceTestScreen(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Default.VolumeUp,
+                                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                         contentDescription = null,
                                         tint = Emerald500,
                                         modifier = Modifier.size(20.dp)
@@ -388,7 +480,7 @@ fun VoiceTestScreen(
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.buttonColors(containerColor = Emerald500)
                             ) {
-                                Icon(imageVector = Icons.Default.VolumeUp, contentDescription = null)
+                                Icon(imageVector = Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Speak")
                             }
@@ -459,14 +551,21 @@ fun VoiceTestScreen(
 @Composable
 private fun VoiceStateBanner(
     state: VoiceState,
+    modelLoadState: VoskModelLoader.ModelLoadState,
     statusMessage: String?
 ) {
-    val (color, label, icon) = when (state) {
-        VoiceState.IDLE -> Triple(Color(0xFF64748B), "IDLE — Ready", Icons.Default.CheckCircle)
-        VoiceState.LISTENING -> Triple(Color(0xFFEF4444), "LISTENING — Microphone Active", Icons.Default.Mic)
-        VoiceState.PROCESSING -> Triple(Color(0xFFF59E0B), "PROCESSING — Decoding Audio", Icons.Default.GraphicEq)
-        VoiceState.SPEAKING -> Triple(Emerald500, "SPEAKING — Audio Synthesis", Icons.Default.VolumeUp)
-        VoiceState.ERROR -> Triple(Color(0xFFE11D48), "ERROR — Review Details Below", Icons.Default.ErrorOutline)
+    val isExtracting = modelLoadState == VoskModelLoader.ModelLoadState.EXTRACTING
+    val (color, label, icon) = if (isExtracting) {
+        Triple(Sky400, "LOADING MODEL — Extracting Offline Assets", Icons.Default.GraphicEq)
+    } else {
+        when (state) {
+            VoiceState.IDLE -> Triple(Color(0xFF64748B), "IDLE — Ready", Icons.Default.CheckCircle)
+            VoiceState.LISTENING -> Triple(Color(0xFFEF4444), "LISTENING — Microphone Active", Icons.Default.Mic)
+            VoiceState.PROCESSING -> Triple(Color(0xFFF59E0B), "PROCESSING — Decoding Audio", Icons.Default.GraphicEq)
+            VoiceState.THINKING -> Triple(Indigo500, "THINKING — Querying Loki", Icons.Default.Psychology)
+            VoiceState.SPEAKING -> Triple(Emerald500, "SPEAKING — Audio Synthesis", Icons.AutoMirrored.Filled.VolumeUp)
+            VoiceState.ERROR -> Triple(Color(0xFFE11D48), "ERROR — Review Details Below", Icons.Default.ErrorOutline)
+        }
     }
 
     val animatedColor by animateColorAsState(targetValue = color, label = "stateColor")
@@ -476,39 +575,48 @@ private fun VoiceStateBanner(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = animatedColor.copy(alpha = 0.12f))
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = animatedColor,
-                modifier = Modifier.size(28.dp)
+        Column {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = animatedColor,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = animatedColor
                     )
+                    statusMessage?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = animatedColor
+            if (isExtracting || state == VoiceState.LISTENING || state == VoiceState.PROCESSING || state == VoiceState.THINKING || state == VoiceState.SPEAKING) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = animatedColor,
+                    trackColor = animatedColor.copy(alpha = 0.2f)
                 )
-                statusMessage?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
     }
