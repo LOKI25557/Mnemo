@@ -106,6 +106,7 @@ fun ChatScreen(
     onRetryLastQuery: () -> Unit = {},
     onQuickQuery: (String) -> Unit = {},
     onStartConversationalAgent: () -> Unit = {},
+    onEnableAndStartConversationalAgent: () -> Unit = {},
     onStopConversationalAgent: () -> Unit = {},
     onToggleConversationalMute: () -> Unit = {},
     onClearConversationalError: () -> Unit = {}
@@ -116,6 +117,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var showAddMemoryDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var showElevenLabsConsentDialog by remember { mutableStateOf(false) }
 
     val isListening = uiState.voiceState == VoiceState.LISTENING || uiState.voiceState == VoiceState.PROCESSING
     val isSpeaking = uiState.voiceState == VoiceState.SPEAKING
@@ -127,7 +129,11 @@ fun ChatScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            onStartConversationalAgent()
+            if (uiState.hasConvAiConsent) {
+                onStartConversationalAgent()
+            } else {
+                onEnableAndStartConversationalAgent()
+            }
         } else {
             Toast.makeText(context, "Microphone permission is required for live voice conversation.", Toast.LENGTH_SHORT).show()
         }
@@ -225,28 +231,47 @@ fun ChatScreen(
                 },
                 actions = {
                     if (convState.isSupportedInFlavor) {
-                        IconButton(
-                            onClick = {
-                                if (isConvActive) {
-                                    onStopConversationalAgent()
-                                } else {
-                                    val hasPermission = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.RECORD_AUDIO
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (hasPermission) {
-                                        onStartConversationalAgent()
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isConvActive) MaterialTheme.colorScheme.errorContainer else Indigo500.copy(alpha = 0.22f),
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .clickable {
+                                    if (isConvActive) {
+                                        onStopConversationalAgent()
+                                    } else if (!uiState.hasConvAiConsent) {
+                                        showElevenLabsConsentDialog = true
                                     } else {
-                                        convMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        val hasPermission = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.RECORD_AUDIO
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (hasPermission) {
+                                            onStartConversationalAgent()
+                                        } else {
+                                            convMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
                                     }
                                 }
-                            }
                         ) {
-                            Icon(
-                                imageVector = if (isConvActive) Icons.Default.CallEnd else Icons.Default.RecordVoiceOver,
-                                contentDescription = if (isConvActive) "End Live Agent" else "Start ElevenLabs Live Agent",
-                                tint = if (isConvActive) MaterialTheme.colorScheme.error else Indigo500
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isConvActive) Icons.Default.CallEnd else Icons.Default.RecordVoiceOver,
+                                    contentDescription = if (isConvActive) "End Live Agent" else "Start ElevenLabs Live Agent",
+                                    tint = if (isConvActive) MaterialTheme.colorScheme.error else Indigo500,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (isConvActive) "End AI" else "Live AI",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isConvActive) MaterialTheme.colorScheme.error else Indigo500
+                                )
+                            }
                         }
                     }
                     if (isSpeaking) {
@@ -566,6 +591,41 @@ fun ChatScreen(
             dismissButton = {
                 TextButton(onClick = { showClearConfirmDialog = false }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showElevenLabsConsentDialog) {
+        AlertDialog(
+            onDismissRequest = { showElevenLabsConsentDialog = false },
+            title = { Text("Enable ElevenLabs Live Voice?") },
+            text = {
+                Text(
+                    "Connects to Mnemo Voice Assistant (Eric) over your network and registers the local ask_mnemo tool so you can query encrypted memories with real-time natural voice. You can switch back to Private Offline anytime."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showElevenLabsConsentDialog = false
+                        val hasPermission = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasPermission) {
+                            onEnableAndStartConversationalAgent()
+                        } else {
+                            convMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                ) {
+                    Text("Connect Live AI")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showElevenLabsConsentDialog = false }) {
+                    Text("Stay Offline")
                 }
             }
         )

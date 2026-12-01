@@ -89,7 +89,8 @@ class ChatViewModel(
                             voiceMode = prefs.voiceMode,
                             voiceModeLabel = label,
                             isAutoSpeakEnabled = prefs.autoSpeakResponses,
-                            isCloudVoiceActive = prefs.voiceMode != VoiceMode.PRIVATE_OFFLINE
+                            isCloudVoiceActive = prefs.voiceMode != VoiceMode.PRIVATE_OFFLINE,
+                            hasConvAiConsent = prefs.hasConvAiConsent
                         )
                     }
                 }
@@ -287,6 +288,22 @@ class ChatViewModel(
     }
 
     fun startVoiceListening() {
+        val prefs = voiceConsentManager?.state?.value
+        if (prefs?.voiceMode == VoiceMode.CONVERSATIONAL_AGENT &&
+            prefs.hasConvAiConsent &&
+            _uiState.value.conversationalState.isSupportedInFlavor
+        ) {
+            val connState = _uiState.value.conversationalState.connectionState
+            if (connState == ConversationalConnectionState.CONNECTED ||
+                connState == ConversationalConnectionState.CONNECTING
+            ) {
+                stopConversationalAgent()
+            } else {
+                startConversationalAgent(textOnly = false)
+            }
+            return
+        }
+
         val vm = voiceManager ?: return
         listeningJob?.cancel()
         speakingJob?.cancel()
@@ -316,6 +333,15 @@ class ChatViewModel(
                 _uiState.update { it.copy(errorMessage = e.message ?: "Offline voice recognition failed.") }
             }
         }
+    }
+
+    fun enableAndStartConversationalAgent(textOnly: Boolean = false) {
+        voiceConsentManager?.apply {
+            setConvAiConsent(true)
+            setCloudTtsConsent(true)
+            setVoiceMode(VoiceMode.CONVERSATIONAL_AGENT)
+        }
+        startConversationalAgent(textOnly = textOnly)
     }
 
     fun startConversationalAgent(textOnly: Boolean = false) {

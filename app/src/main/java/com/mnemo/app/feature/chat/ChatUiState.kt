@@ -20,5 +20,6 @@ data class ChatUiState(
     val lastFailedQuery: String? = null,
     val suggestedFollowUps: List<String> = emptyList(),
     val pendingClarificationItems: List<MemoryItem> = emptyList(),
+    val hasConvAiConsent: Boolean = false,
     val conversationalState: ConversationalSessionState = ConversationalSessionState()
 )

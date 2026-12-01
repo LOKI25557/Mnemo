@@ -205,6 +205,7 @@ fun MnemoNavHost(
                             restoreState = true
                         }
                     },
+                    onNavigateToVoiceSettings = { navController.navigate(Screen.VoiceSettings.route) },
                     onSelectFilter = homeViewModel::selectFilter,
                     onToggleReminder = homeViewModel::toggleReminderCompleted,
                     onDeleteRecentMemory = homeViewModel::deleteMemory,
@@ -247,6 +248,7 @@ fun MnemoNavHost(
                     onRetryLastQuery = chatViewModel::retryLastQuery,
                     onQuickQuery = chatViewModel::sendQuickQuery,
                     onStartConversationalAgent = { chatViewModel.startConversationalAgent(textOnly = false) },
+                    onEnableAndStartConversationalAgent = { chatViewModel.enableAndStartConversationalAgent(textOnly = false) },
                     onStopConversationalAgent = chatViewModel::stopConversationalAgent,
                     onToggleConversationalMute = chatViewModel::toggleConversationalMute,
                     onClearConversationalError = chatViewModel::clearConversationalError

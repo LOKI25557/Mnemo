@@ -139,8 +139,18 @@ fun VoiceSettingsScreen(
                                 FilterChip(
                                     selected = selected,
                                     enabled = enabled,
-                                    onClick = { consentManager.setVoiceMode(mode) },
-                                    label = { Text(if (selected) "Selected" else "Use") }
+                                    onClick = {
+                                        consentManager.setVoiceMode(mode)
+                                        when (mode) {
+                                            VoiceMode.ENHANCED_ELEVENLABS -> consentManager.setCloudTtsConsent(true)
+                                            VoiceMode.CONVERSATIONAL_AGENT -> {
+                                                consentManager.setConvAiConsent(true)
+                                                consentManager.setCloudTtsConsent(true)
+                                            }
+                                            VoiceMode.PRIVATE_OFFLINE -> Unit
+                                        }
+                                    },
+                                    label = { Text(if (selected) "Active" else "Enable") }
                                 )
                             }
                         }

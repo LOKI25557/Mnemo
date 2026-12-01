@@ -84,6 +84,7 @@ fun HomeScreen(
     onNavigateToDataSources: () -> Unit = {},
     onNavigateToPrivacy: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToVoiceSettings: () -> Unit = {},
     onSelectFilter: (DataSourceType?) -> Unit = {},
     onToggleReminder: (ReminderItem) -> Unit = {},
     onDeleteRecentMemory: (String) -> Unit = {},
@@ -156,7 +157,23 @@ fun HomeScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (uiState.isHybridFlavor) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = VioletHero.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, VioletPrimary.copy(alpha = 0.55f)),
+                                modifier = Modifier.clickable { onNavigateToVoiceSettings() }
+                            ) {
+                                Text(
+                                    text = "ElevenLabs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LavenderPastel,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
                         ObsidianCircleIconButton(
                             icon = Icons.Default.Shield,
                             contentDescription = "Privacy & Encryption",
