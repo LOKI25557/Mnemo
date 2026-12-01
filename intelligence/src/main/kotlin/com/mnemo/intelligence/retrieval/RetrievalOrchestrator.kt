@@ -3,37 +3,28 @@ package com.mnemo.intelligence.retrieval
 import com.mnemo.core.model.AssistantCommand
 import com.mnemo.core.model.AssistantIntent
 import com.mnemo.core.model.AssistantResult
-import com.mnemo.core.model.DataSourceType
 import com.mnemo.core.model.MemoryItem
 import com.mnemo.core.model.SourceReference
 import com.mnemo.core.model.repository.MemoryRepository
+import com.mnemo.intelligence.context.RelativeDateParser
 import com.mnemo.intelligence.intent.RuleBasedCommandParser
 import com.mnemo.intelligence.matching.FuzzyMatchEngine
-import com.mnemo.intelligence.matching.FuzzyMatchResult
 import com.mnemo.intelligence.router.ToolRouter
+import com.mnemo.intelligence.semantic.EmbeddingIndexManager
 
 /**
- * Orchestrates multi-source local retrieval across indexed memories and active connectors.
- *
- * Implements deterministic ranking, ambiguity detection, evidence-grounded synthesis,
- * and traceable source references for offline privacy-first operation.
- *
- * Implemented by Loki (Core Intelligence Lead).
+ * Orchestrates multi-source local retrieval across FTS4 memory records, semantic vector
+ * embeddings, fuzzy matching, relative date filtering, and active system connectors.
  */
 class RetrievalOrchestrator(
     private val memoryRepository: MemoryRepository,
     private val parser: RuleBasedCommandParser = RuleBasedCommandParser(),
     private val router: ToolRouter? = null,
-    private val fuzzyEngine: FuzzyMatchEngine = FuzzyMatchEngine()
+    private val fuzzyEngine: FuzzyMatchEngine = FuzzyMatchEngine(),
+    private val embeddingIndexManager: EmbeddingIndexManager? = null,
+    private val dateParser: RelativeDateParser = RelativeDateParser()
 ) {
 
-    /**
-     * Complete query execution pipeline:
-     * 1. Parse intent and extract parameters.
-     * 2. Route to specialized tools if applicable.
-     * 3. Fallback or augment with local memory FTS + fuzzy ranking.
-     * 4. Check for ambiguity and construct evidence-grounded response.
-     */
     suspend fun processQuery(query: String): AssistantResult {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) {
@@ -43,22 +34,17 @@ class RetrievalOrchestrator(
             )
         }
 
-        // 1. Intent recognition
         val command = parser.parse(cleanQuery)
 
-        // 2. Specialized tool routing (if router provided and intent is recognized)
         if (router != null && command.intent != AssistantIntent.UNKNOWN) {
             val toolResult = router.routeAndExecute(command)
-            // If the tool succeeded or encountered permission denial or requires clarification, return it
             if (toolResult.isSuccess || toolResult.error?.code == "PERMISSION_DENIED" || toolResult.requiresConfirmation) {
                 return toolResult
             }
         }
 
-        // 3. General local memory retrieval and fuzzy ranking
         val rankedItems = retrieveAndRank(cleanQuery)
 
-        // 4. Contact fallback if memory search produced zero results
         if (rankedItems.isEmpty() && router != null && command.intent == AssistantIntent.UNKNOWN) {
             val fallbackContactCmd = AssistantCommand(
                 rawQuery = cleanQuery,
@@ -76,38 +62,74 @@ class RetrievalOrchestrator(
     }
 
     /**
-     * Searches all local indexed memory and ranks candidates using [FuzzyMatchEngine].
+     * Combines FTS4 keyword search, local semantic embedding similarity, fuzzy multi-field scoring,
+     * and relative date window matching into a deterministic unified ranking.
      */
     suspend fun retrieveAndRank(query: String, limit: Int = 10): List<MemoryItem> {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) return emptyList()
 
-        // Primary: Full-text search over indexed database
-        val ftsCandidates = memoryRepository.search(cleanQuery, limit = limit * 2)
+        val dateRange = dateParser.extractDateRange(cleanQuery)
+        val ftsCandidates = memoryRepository.search(cleanQuery, limit = limit * 3)
+        val ftsRanks = ftsCandidates.mapIndexed { idx, item -> item.id to idx }.toMap()
 
-        // Run fuzzy ranking across multiple fields
-        val ranked = fuzzyEngine.matchAndRankMultiField(
+        val semanticHits = try {
+            embeddingIndexManager?.semanticSearch(cleanQuery, limit = limit * 3).orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val semanticById = semanticHits.associateBy { it.memoryId }
+
+        val candidateMap = LinkedHashMap<String, MemoryItem>()
+        ftsCandidates.forEach { candidateMap[it.id] = it }
+        for (hit in semanticHits) {
+            if (!candidateMap.containsKey(hit.memoryId)) {
+                memoryRepository.getById(hit.memoryId)?.let { candidateMap[it.id] = it }
+            }
+        }
+
+        // If a relative date query matched nothing via keyword/vector, pull recent records inside window
+        if (candidateMap.isEmpty() && dateRange != null) {
+            memoryRepository.getAll(limit = 300)
+                .filter { it.timestamp in dateRange.startMs..dateRange.endMs }
+                .take(limit)
+                .forEach { candidateMap[it.id] = it }
+        }
+
+        val combinedPool = candidateMap.values.toList()
+        if (combinedPool.isEmpty()) return emptyList()
+
+        val fuzzyScores = fuzzyEngine.matchAndRankMultiField(
             query = cleanQuery,
-            items = ftsCandidates,
-            minScoreThreshold = 0.35f,
+            items = combinedPool,
+            minScoreThreshold = 0.0f,
             fieldSelectors = mapOf(
                 "title" to { it.title },
                 "content" to { it.content },
                 "personName" to { it.personName ?: "" }
             )
+        ).associate { it.item.id to it.score }
+
+        val scored = combinedPool.map { item ->
+            val ftsRank = ftsRanks[item.id]
+            val ftsScore = if (ftsRank != null) 1.0f / (1.0f + ftsRank * 0.25f) else 0f
+            val semanticScore = (semanticById[item.id]?.similarity ?: 0f).coerceAtLeast(0f)
+            val fuzzyScore = fuzzyScores[item.id] ?: 0f
+            val dateBoost = if (dateRange != null && item.timestamp in dateRange.startMs..dateRange.endMs) 0.35f else 0f
+
+            val total = (fuzzyScore * 0.42f) + (semanticScore * 0.38f) + (ftsScore * 0.25f) + dateBoost
+            item to total
+        }.sortedWith(
+            compareByDescending<Pair<MemoryItem, Float>> { it.second }
+                .thenByDescending { it.first.timestamp }
         )
 
-        return if (ranked.isNotEmpty()) {
-            ranked.take(limit).map { it.item }
-        } else {
-            ftsCandidates.take(limit)
-        }
+        val aboveNoise = scored.filter { it.second >= 0.20f }
+        return (if (aboveNoise.isNotEmpty()) aboveNoise else scored)
+            .take(limit)
+            .map { it.first }
     }
 
-    /**
-     * Synthesizes retrieved memory items into a clear offline summary with source links
-     * and ambiguity detection.
-     */
     fun buildSourceLinkedAnswer(query: String, items: List<MemoryItem>): AssistantResult {
         if (items.isEmpty()) {
             return AssistantResult.success(
@@ -116,7 +138,6 @@ class RetrievalOrchestrator(
             )
         }
 
-        // Evaluate ambiguity if multiple candidates exist
         if (items.size >= 2) {
             val fuzzyResults = fuzzyEngine.matchAndRankMultiField(
                 query = query,
@@ -145,13 +166,13 @@ class RetrievalOrchestrator(
         val sources = items.map { toSourceReference(it) }
 
         val summary = buildString {
-            append("Found ${items.size} item(s) related to \"$query\":\n\n")
+            append("Found ${items.size} grounded result(s) for \"$query\":\n\n")
             items.take(3).forEachIndexed { index, item ->
                 append("${index + 1}. ")
-                if (item.personName != null) {
+                if (!item.personName.isNullOrBlank()) {
                     append("${item.personName} — ")
                 }
-                append("${item.title}: ${item.content.take(120)}\n")
+                append("${item.title}: ${item.content.take(150)}\n")
             }
         }
 
@@ -167,7 +188,7 @@ class RetrievalOrchestrator(
             sourceType = item.sourceType,
             title = item.title,
             sourceUri = item.sourceUri ?: "memory://${item.id}",
-            snippet = item.content.take(160)
+            snippet = item.content.take(180)
         )
     }
 }

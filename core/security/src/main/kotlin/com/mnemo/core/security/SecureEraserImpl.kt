@@ -36,7 +36,8 @@ class SecureEraserImpl(
     private val keyStoreProvider: KeyStoreProvider? = null,
     private val startWipeCoordinator: (suspend () -> Boolean)? = null,
     private val onBeforeWipe: (() -> Unit)? = null,
-    private val finishWipeCoordinator: (() -> Unit)? = null
+    private val finishWipeCoordinator: (() -> Unit)? = null,
+    private val onWipeAdditionalStores: (suspend () -> Unit)? = null
 ) : SecureEraser {
 
     private val wipeMutex = Mutex()
@@ -57,6 +58,9 @@ class SecureEraserImpl(
             // Step 2: Wipe logical records from active repositories (best effort before closure)
             try {
                 memoryRepository.deleteAll()
+            } catch (_: Exception) {}
+            try {
+                onWipeAdditionalStores?.invoke()
             } catch (_: Exception) {}
 
             // Step 3: Coordinate database closure to flush WAL and close SQLite connections safely

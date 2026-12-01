@@ -1,11 +1,12 @@
 package com.mnemo.app
 
 import android.app.Application
+import com.mnemo.app.background.workers.IndexSyncWorkerContract
 import com.mnemo.app.di.AppContainer
 
 /**
  * Application entry point for Mnemo.
- * Initializes the dependency injection container and verifies on-device runtime configuration.
+ * Initializes the dependency injection container and schedules local background workers.
  */
 class MnemoApplication : Application() {
 
@@ -15,5 +16,9 @@ class MnemoApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        try {
+            IndexSyncWorkerContract.schedulePeriodicSync(this)
+            IndexSyncWorkerContract.scheduleReminderChecks(this)
+        } catch (_: Exception) {}
     }
 }

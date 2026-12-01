@@ -35,15 +35,30 @@ class AndroidCallLogConnector(
 
     override suspend fun getCallsForContact(contactNameOrNumber: String, limit: Int): List<MemoryItem> {
         if (contactNameOrNumber.isBlank()) return emptyList()
-        val query = "%${contactNameOrNumber.trim()}%"
+        val trimmed = contactNameOrNumber.trim()
+        val query = "%$trimmed%"
         val selection = "${CallLog.Calls.CACHED_NAME} LIKE ? OR ${CallLog.Calls.NUMBER} LIKE ?"
         val selectionArgs = arrayOf(query, query)
-        return queryCallLog(selection = selection, selectionArgs = selectionArgs, limit = limit)
+        val direct = queryCallLog(selection = selection, selectionArgs = selectionArgs, limit = limit)
+        if (direct.isNotEmpty()) return direct
+
+        // Fallback fuzzy scan across recent call records
+        val recent = getRecentCalls(limit = 100)
+        return recent.filter {
+            it.title.contains(trimmed, ignoreCase = true) ||
+                it.content.contains(trimmed, ignoreCase = true)
+        }.take(limit)
     }
 
     override suspend fun getMissedCalls(limit: Int): List<MemoryItem> {
         val selection = "${CallLog.Calls.TYPE} = ?"
         val selectionArgs = arrayOf(CallLog.Calls.MISSED_TYPE.toString())
+        return queryCallLog(selection = selection, selectionArgs = selectionArgs, limit = limit)
+    }
+
+    suspend fun getCallsInRange(startTime: Long, endTime: Long, limit: Int = 50): List<MemoryItem> {
+        val selection = "${CallLog.Calls.DATE} >= ? AND ${CallLog.Calls.DATE} <= ?"
+        val selectionArgs = arrayOf(startTime.toString(), endTime.toString())
         return queryCallLog(selection = selection, selectionArgs = selectionArgs, limit = limit)
     }
 

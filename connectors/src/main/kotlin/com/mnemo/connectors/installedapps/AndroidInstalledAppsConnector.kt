@@ -129,13 +129,44 @@ class AndroidInstalledAppsConnector(
                         content = "Installed application: $label (Package: $pkg)",
                         sourceUri = "package:$pkg"
                     )
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     // Not installed under this package name
                 }
             }
         }
 
+        // 5. Fuzzy typo-tolerant label matching
+        if (cleanName.length >= 3) {
+            val bestFuzzy = apps
+                .map { app -> app to similarityScore(cleanName, app.title.lowercase(Locale.ROOT)) }
+                .filter { it.second >= 0.72f }
+                .maxByOrNull { it.second }
+                ?.first
+            if (bestFuzzy != null) return bestFuzzy
+        }
+
         return null
+    }
+
+    internal fun similarityScore(query: String, label: String): Float {
+        if (query == label) return 1f
+        val maxLen = maxOf(query.length, label.length)
+        if (maxLen == 0) return 0f
+        val dist = levenshteinDistance(query, label)
+        return 1f - dist.toFloat() / maxLen.toFloat()
+    }
+
+    private fun levenshteinDistance(a: String, b: String): Int {
+        val dp = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) dp[i][0] = i
+        for (j in 0..b.length) dp[0][j] = j
+        for (i in 1..a.length) {
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                dp[i][j] = minOf(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
+            }
+        }
+        return dp[a.length][b.length]
     }
 
     override suspend fun openApp(packageName: String): Boolean {

@@ -64,7 +64,7 @@ data class MemoryEntity(
             personName = personName,
             timestamp = timestamp,
             sourceUri = sourceUri,
-            metadata = emptyMap(), // Serialized JSON metadata parsed by mapper
+            metadata = MetadataJsonSerializer.decode(metadataJson),
             indexedAt = indexedAt
         )
     }
@@ -79,7 +79,7 @@ data class MemoryEntity(
                 personName = item.personName,
                 timestamp = item.timestamp,
                 sourceUri = item.sourceUri,
-                metadataJson = "{}",
+                metadataJson = MetadataJsonSerializer.encode(item.metadata),
                 indexedAt = item.indexedAt
             )
         }

@@ -65,4 +65,42 @@ interface MemoryRepository {
      * Observes real-time item count via Flow.
      */
     fun observeCount(): Flow<Int>
+
+    /**
+     * Retrieves all indexed items up to [limit] ordered by recency.
+     */
+    suspend fun getAll(limit: Int = 500): List<MemoryItem> = search("", limit)
+
+    /**
+     * Updates an existing memory item (defaults to insert/replace).
+     */
+    suspend fun update(item: MemoryItem) {
+        insert(item)
+    }
+
+    /**
+     * Deletes all items whose serialized metadata matches [key] and [value].
+     */
+    suspend fun deleteByMetadata(key: String, value: String): Int {
+        val matching = getAll(limit = 5000).filter { it.metadata[key] == value }
+        var removed = 0
+        for (item in matching) {
+            if (deleteById(item.id)) removed++
+        }
+        return removed
+    }
+
+    /**
+     * Deletes items indexed before [cutoffTimestampMs] unless pinned/favorited.
+     */
+    suspend fun deleteOlderThan(cutoffTimestampMs: Long): Int {
+        val candidates = getAll(limit = 5000).filter {
+            it.timestamp < cutoffTimestampMs && it.metadata["favorite"] != "true"
+        }
+        var removed = 0
+        for (item in candidates) {
+            if (deleteById(item.id)) removed++
+        }
+        return removed
+    }
 }

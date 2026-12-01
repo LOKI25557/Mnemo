@@ -23,32 +23,55 @@ import com.mnemo.connectors.contacts.AndroidContactsConnector
 import com.mnemo.connectors.files.AndroidFilesConnector
 import com.mnemo.connectors.installedapps.AndroidInstalledAppsConnector
 import com.mnemo.connectors.notifications.AndroidNotificationConnector
+import com.mnemo.app.background.ingestion.MemoryIngestionPipeline
+import com.mnemo.app.background.ingestion.SharedImportCoordinator
+import com.mnemo.app.background.ingestion.WhatsAppArchiveManager
+import com.mnemo.app.background.reminders.ReminderScheduler
+import com.mnemo.connectors.framework.ConnectorManager
+import com.mnemo.connectors.framework.ConnectorRegistry
+import com.mnemo.connectors.framework.DefaultConnectorRegistrar
+import com.mnemo.connectors.framework.StoredConnectorConfig
 import com.mnemo.core.database.MnemoDatabase
+import com.mnemo.core.database.entity.ConnectorSettingEntity
+import com.mnemo.core.database.repository.RoomEmbeddingRepository
 import com.mnemo.core.database.repository.RoomMemoryRepository
+import com.mnemo.core.database.repository.RoomReminderRepository
 import com.mnemo.core.database.security.DatabaseEncryptionKeyProvider
 import com.mnemo.core.database.security.KeystoreDatabaseEncryptionKeyProvider
+import com.mnemo.core.database.security.PersistentAuditLogger
+import com.mnemo.core.model.AssistantResult
+import com.mnemo.core.model.DataSourceType
+import com.mnemo.core.model.ReminderStatus
+import com.mnemo.core.model.SourceReference
 import com.mnemo.core.model.connector.CalendarConnector
 import com.mnemo.core.model.connector.CallLogConnector
 import com.mnemo.core.model.connector.ContactsConnector
 import com.mnemo.core.model.connector.FilesConnector
 import com.mnemo.core.model.connector.InstalledAppsConnector
 import com.mnemo.core.model.connector.NotificationsConnector
+import com.mnemo.core.model.repository.EmbeddingRepository
 import com.mnemo.core.model.repository.MemoryRepository
+import com.mnemo.core.model.repository.ReminderRepository
 import com.mnemo.core.model.security.AuditLogger
 import com.mnemo.core.model.security.BiometricAuthManager
 import com.mnemo.core.model.security.KeyStoreProvider
 import com.mnemo.core.model.security.SecureEraser
 import com.mnemo.core.security.AndroidKeyStoreProvider
-import com.mnemo.core.security.LocalAuditLogger
 import com.mnemo.core.security.MnemoBiometricManager
 import com.mnemo.core.security.PermissionStateHelper
 import com.mnemo.core.security.SecureEraserImpl
 import com.mnemo.intelligence.AssistantEngine
+import com.mnemo.intelligence.context.ConversationContextManager
+import com.mnemo.intelligence.context.RelativeDateParser
 import com.mnemo.intelligence.intent.RuleBasedCommandParser
+import com.mnemo.intelligence.reminders.CommitmentExtractor
+import com.mnemo.intelligence.reminders.DailyBriefGenerator
 import com.mnemo.intelligence.retrieval.RetrievalOrchestrator
 import com.mnemo.intelligence.router.DefaultToolRouter
 import com.mnemo.intelligence.router.ToolRegistry
 import com.mnemo.intelligence.router.ToolRouter
+import com.mnemo.intelligence.semantic.EmbeddingIndexManager
+import com.mnemo.intelligence.semantic.LocalEmbeddingEngine
 import com.mnemo.intelligence.tools.FindContactTool
 import com.mnemo.intelligence.tools.FindFilesTool
 import com.mnemo.intelligence.tools.OpenAppTool
@@ -81,12 +104,20 @@ class AppContainer(val context: Context) {
         RoomMemoryRepository(database.memoryDao())
     }
 
+    val reminderRepository: ReminderRepository by lazy {
+        RoomReminderRepository(database.reminderDao())
+    }
+
+    val embeddingRepository: EmbeddingRepository by lazy {
+        RoomEmbeddingRepository(database.memoryEmbeddingDao())
+    }
+
     val biometricAuthManager: BiometricAuthManager by lazy {
         MnemoBiometricManager(context)
     }
 
     val auditLogger: AuditLogger by lazy {
-        LocalAuditLogger()
+        PersistentAuditLogger(database.auditLogDao())
     }
 
     val secureEraser: SecureEraser by lazy {
@@ -96,7 +127,15 @@ class AppContainer(val context: Context) {
             keyStoreProvider = keyStoreProvider,
             startWipeCoordinator = { MnemoDatabase.startWipe() },
             onBeforeWipe = { MnemoDatabase.closeInstance() },
-            finishWipeCoordinator = { MnemoDatabase.finishWipe() }
+            finishWipeCoordinator = { MnemoDatabase.finishWipe() },
+            onWipeAdditionalStores = {
+                reminderRepository.deleteAll()
+                embeddingRepository.deleteAll()
+                database.connectorSettingDao().deleteAll()
+                database.auditLogDao().deleteAll()
+                voiceConsentManager.clearCloudActivityLog()
+                voiceConsentManager.clearCredentials()
+            }
         )
     }
 
@@ -118,7 +157,20 @@ class AppContainer(val context: Context) {
     }
 
     val notificationsConnector: NotificationsConnector by lazy {
-        AndroidNotificationConnector(context)
+        AndroidNotificationConnector(
+            context = context,
+            onPersistMemory = { item -> memoryRepository.insert(item) },
+            onLoadPersisted = { limit ->
+                memoryRepository.getBySource(DataSourceType.MESSAGE, limit)
+                    .filter { it.metadata["origin"] == "notification" }
+            },
+            onSearchPersisted = { query ->
+                memoryRepository.search(query, 50)
+                    .filter { it.sourceType == DataSourceType.MESSAGE && it.metadata["origin"] == "notification" }
+            },
+            onDeletePersisted = { memoryRepository.deleteByMetadata("origin", "notification") },
+            onDeletePersistedById = { id -> memoryRepository.deleteById(id) }
+        )
     }
 
     val filesConnector: FilesConnector by lazy {
@@ -131,6 +183,121 @@ class AppContainer(val context: Context) {
 
     val permissionAdapter: PermissionAdapter by lazy {
         PermissionAdapter(context)
+    }
+
+    val connectorRegistry: ConnectorRegistry by lazy {
+        ConnectorRegistry().also { registry ->
+            DefaultConnectorRegistrar.registerAll(
+                registry = registry,
+                contactsConnector = contactsConnector,
+                calendarConnector = calendarConnector,
+                callLogConnector = callLogConnector,
+                notificationsConnector = notificationsConnector,
+                filesConnector = filesConnector,
+                installedAppsConnector = installedAppsConnector
+            )
+        }
+    }
+
+    val connectorManager: ConnectorManager by lazy {
+        ConnectorManager(
+            registry = connectorRegistry,
+            loadStoredConfig = { id ->
+                database.connectorSettingDao().getById(id)?.let { entity ->
+                    StoredConnectorConfig(
+                        connectorId = entity.connectorId,
+                        enabled = entity.enabled,
+                        lastSyncAt = entity.lastSyncAt,
+                        lastError = entity.lastError
+                    )
+                }
+            },
+            saveStoredConfig = { cfg ->
+                val existing = database.connectorSettingDao().getById(cfg.connectorId)
+                database.connectorSettingDao().upsert(
+                    (existing ?: ConnectorSettingEntity(connectorId = cfg.connectorId)).copy(
+                        enabled = cfg.enabled,
+                        lastSyncAt = cfg.lastSyncAt,
+                        lastError = cfg.lastError
+                    )
+                )
+            },
+            countIndexedForSource = { sourceType ->
+                memoryRepository.getBySource(sourceType, limit = 5000).size
+            },
+            onSyncRequested = {
+                memoryIngestionPipeline.runPeriodicSync()
+            }
+        )
+    }
+
+    val sharedImportCoordinator: SharedImportCoordinator by lazy {
+        SharedImportCoordinator()
+    }
+
+    val reminderScheduler: ReminderScheduler by lazy {
+        ReminderScheduler(context, reminderRepository)
+    }
+
+    val localEmbeddingEngine: LocalEmbeddingEngine by lazy {
+        LocalEmbeddingEngine()
+    }
+
+    val embeddingIndexManager: EmbeddingIndexManager by lazy {
+        EmbeddingIndexManager(memoryRepository, embeddingRepository, localEmbeddingEngine)
+    }
+
+    val relativeDateParser: RelativeDateParser by lazy {
+        RelativeDateParser()
+    }
+
+    val conversationContextManager: ConversationContextManager by lazy {
+        ConversationContextManager()
+    }
+
+    val commitmentExtractor: CommitmentExtractor by lazy {
+        CommitmentExtractor(relativeDateParser)
+    }
+
+    val dailyBriefGenerator: DailyBriefGenerator by lazy {
+        DailyBriefGenerator(
+            memoryRepository = memoryRepository,
+            reminderRepository = reminderRepository,
+            calendarConnector = calendarConnector,
+            notificationsConnector = notificationsConnector,
+            commitmentExtractor = commitmentExtractor
+        )
+    }
+
+    val memoryIngestionPipeline: MemoryIngestionPipeline by lazy {
+        MemoryIngestionPipeline(
+            context = context,
+            memoryRepository = memoryRepository,
+            embeddingRepository = embeddingRepository,
+            connectorSettingDao = database.connectorSettingDao(),
+            contactsConnector = contactsConnector,
+            calendarConnector = calendarConnector,
+            callLogConnector = callLogConnector,
+            filesConnector = filesConnector,
+            auditLogger = auditLogger,
+            onItemsIndexed = { items ->
+                embeddingIndexManager.indexBatch(items)
+                commitmentExtractor.scanAndPropose(items, reminderRepository)
+            }
+        )
+    }
+
+    val whatsAppArchiveManager: WhatsAppArchiveManager by lazy {
+        WhatsAppArchiveManager(
+            context = context,
+            memoryRepository = memoryRepository,
+            embeddingRepository = embeddingRepository,
+            auditLogger = auditLogger,
+            onItemsIngested = { items ->
+                embeddingIndexManager.indexBatch(items)
+                commitmentExtractor.scanAndPropose(items, reminderRepository)
+            }
+        )
     }
 
     // 4. Intelligence & Tools Layer (Loki)
@@ -157,12 +324,51 @@ class AppContainer(val context: Context) {
         RetrievalOrchestrator(
             memoryRepository = memoryRepository,
             parser = commandParser,
-            router = toolRouter
+            router = toolRouter,
+            embeddingIndexManager = embeddingIndexManager,
+            dateParser = relativeDateParser
         )
     }
 
     val assistantEngine: AssistantEngine by lazy {
-        AssistantEngine(commandParser, toolRouter, retrievalOrchestrator)
+        AssistantEngine(
+            parser = commandParser,
+            router = toolRouter,
+            retrievalOrchestrator = retrievalOrchestrator,
+            contextManager = conversationContextManager,
+            onDailyBriefRequested = { dailyBriefGenerator.generateAssistantResult() },
+            onCommitmentsRequested = { personFilter ->
+                val recent = memoryRepository.getAll(limit = 100)
+                commitmentExtractor.scanAndPropose(recent, reminderRepository)
+                val commitments = reminderRepository.getAll()
+                    .filter { it.status == ReminderStatus.PROPOSED || it.status == ReminderStatus.PENDING }
+                    .filter { rem ->
+                        personFilter.isNullOrBlank() ||
+                            rem.personName?.contains(personFilter, ignoreCase = true) == true ||
+                            rem.title.contains(personFilter, ignoreCase = true) ||
+                            rem.notes.contains(personFilter, ignoreCase = true)
+                    }
+                if (commitments.isEmpty()) {
+                    AssistantResult.success("No matching commitments or reminders found.")
+                } else {
+                    val text = commitments.take(6).joinToString("\n") { rem ->
+                        val statusTag = if (rem.status == ReminderStatus.PROPOSED) "Suggested" else "Active"
+                        "• [$statusTag] ${rem.title}"
+                    }
+                    AssistantResult.success(
+                        message = "Commitments & Reminders (${commitments.size}):\n\n$text",
+                        sources = commitments.take(6).map {
+                            SourceReference(
+                                sourceType = DataSourceType.FILE,
+                                title = it.title,
+                                sourceUri = it.sourceUri.ifBlank { "reminder://${it.id}" },
+                                snippet = it.notes
+                            )
+                        }
+                    )
+                }
+            }
+        )
     }
 
     // 5. Voice Subsystem (Offline Vosk/TTS + Optional Hybrid ElevenLabs TTS & ConvAI)

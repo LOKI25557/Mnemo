@@ -1,7 +1,9 @@
 package com.mnemo.connectors.contacts
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import com.mnemo.core.model.DataSourceType
@@ -61,6 +63,24 @@ class AndroidContactsConnector(
     override suspend fun getContactById(id: String): MemoryItem? {
         if (!hasPermission() || id.isBlank()) return null
         return searchContacts(id).firstOrNull { it.id == "contact_$id" || it.id == id }
+    }
+
+    suspend fun getContacts(limit: Int = 100): List<MemoryItem> {
+        if (!hasPermission()) return emptyList()
+        val contacts = loadAllContacts().take(limit)
+        populateEmailsForContacts(contacts)
+        return contacts.map { it.toMemoryItem() }
+    }
+
+    /**
+     * Creates a user-initiated dialer Intent (does not place a call automatically or require CALL_PHONE).
+     */
+    fun createDialIntent(phoneNumber: String): Intent? {
+        val sanitized = phoneNumber.trim()
+        if (sanitized.isBlank()) return null
+        return Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", sanitized, null)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
     }
 
     private fun loadAllContacts(): List<ContactBuilder> {

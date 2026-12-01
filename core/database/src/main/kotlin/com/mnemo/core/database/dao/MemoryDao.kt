@@ -51,8 +51,14 @@ interface MemoryDao {
     @Query("DELETE FROM memory_items")
     suspend fun deleteAll(): Int
 
+    @Query("SELECT * FROM memory_items ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecent(limit: Int): List<MemoryEntity>
+
     @Query("SELECT * FROM memory_items ORDER BY timestamp DESC")
     suspend fun getAll(): List<MemoryEntity>
+
+    @Query("DELETE FROM memory_items WHERE metadata_json LIKE :pattern")
+    suspend fun deleteByMetadataLike(pattern: String): Int
 
     @Query("SELECT COUNT(*) FROM memory_items")
     suspend fun count(): Int

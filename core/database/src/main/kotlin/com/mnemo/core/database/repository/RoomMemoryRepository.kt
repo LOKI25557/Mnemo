@@ -31,8 +31,52 @@ class RoomMemoryRepository(
     }
 
     override suspend fun search(query: String, limit: Int): List<MemoryItem> {
+        val trimmed = query.trim()
         return MnemoDatabase.withOperation {
-            memoryDao.searchSimple(query, limit).map { it.toDomainModel() }
+            if (trimmed.isEmpty()) {
+                return@withOperation memoryDao.getRecent(limit).map { it.toDomainModel() }
+            }
+
+            val ftsQuery = buildFtsQuery(trimmed)
+            val ftsResults = if (ftsQuery.isNotEmpty()) {
+                try {
+                    memoryDao.searchFts(ftsQuery, limit)
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+
+            if (ftsResults.isNotEmpty()) {
+                ftsResults.map { it.toDomainModel() }
+            } else {
+                memoryDao.searchSimple(trimmed, limit).map { it.toDomainModel() }
+            }
+        }
+    }
+
+    override suspend fun getAll(limit: Int): List<MemoryItem> {
+        return MnemoDatabase.withOperation {
+            memoryDao.getRecent(limit).map { it.toDomainModel() }
+        }
+    }
+
+    override suspend fun deleteByMetadata(key: String, value: String): Int {
+        val escaped = "\"${key.replace("\"", "\\\"")}\":\"${value.replace("\"", "\\\"")}\""
+        return MnemoDatabase.withOperation {
+            val candidates = memoryDao.getAll()
+                .map { it.toDomainModel() }
+                .filter { it.metadata[key] == value }
+            if (candidates.isEmpty()) {
+                memoryDao.deleteByMetadataLike("%$escaped%")
+            } else {
+                var deleted = 0
+                for (item in candidates) {
+                    deleted += memoryDao.deleteById(item.id)
+                }
+                deleted
+            }
         }
     }
 
@@ -78,6 +122,23 @@ class RoomMemoryRepository(
                 throw IllegalStateException("Database operation rejected: secure wipe in progress")
             }
             emit(count)
+        }
+    }
+
+    companion object {
+        /**
+         * Builds a safe FTS4 query from free-form user input.
+         * Strips FTS operators/punctuation and uses AND-ed prefix tokens.
+         */
+        fun buildFtsQuery(rawQuery: String): String {
+            val normalized = rawQuery.replace(Regex("['’]s\\b", RegexOption.IGNORE_CASE), "")
+            val tokens = normalized
+                .split(Regex("[^\\p{L}\\p{N}_]+"))
+                .map { it.trim().lowercase(java.util.Locale.ROOT) }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            if (tokens.isEmpty()) return ""
+            return tokens.joinToString(" ") { token -> "${token}*" }
         }
     }
 }

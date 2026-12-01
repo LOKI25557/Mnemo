@@ -17,6 +17,7 @@ securityCrypto = "1.1.0-alpha06"
 biometric = "1.2.0-alpha05"
 work = "2.10.0"
 elevenlabs = "0.13.1"
+pdfboxAndroid = "2.0.27.0"
 junit = "4.13.2"
 androidxTestCore = "1.6.1"
 androidxTestExt = "1.2.1"
@@ -64,6 +65,9 @@ androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "b
 # Offline Voice (STT)
 vosk-android = { module = "com.alphacephei:vosk-android", version.ref = "vosk" }
 jna-aar = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+
+# Document Parsing
+pdfbox-android = { module = "com.tom-roush:pdfbox-android", version.ref = "pdfboxAndroid" }
 
 # WorkManager
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }

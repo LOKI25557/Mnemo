@@ -43,6 +43,9 @@ object DatabasePlaintextMigrator {
     private val KNOWN_TABLES = setOf(
         "memory_items",
         "access_audit_log",
+        "reminders",
+        "memory_embeddings",
+        "connector_settings",
         "memory_items_fts",
         "memory_items_fts_content",
         "memory_items_fts_segments",
@@ -56,7 +59,12 @@ object DatabasePlaintextMigrator {
         "index_memory_items_timestamp",
         "index_memory_items_person_name",
         "index_access_audit_log_timestamp",
-        "index_access_audit_log_source_type"
+        "index_access_audit_log_source_type",
+        "index_reminders_status",
+        "index_reminders_due_at",
+        "index_memory_embeddings_memory_id",
+        "index_memory_embeddings_model_version",
+        "index_connector_settings_enabled"
     )
 
     private val REQUIRED_FTS_TRIGGERS = setOf(
@@ -285,13 +293,18 @@ object DatabasePlaintextMigrator {
                 context.applicationContext,
                 MnemoDatabase::class.java,
                 backupFile.name
-            ).build()
+            )
+                .addMigrations(MnemoDatabase.MIGRATION_1_2)
+                .build()
 
             // Validate source schema for unsupported objects to prevent silent data loss
             validateSourceSchemaObjects(plaintextDb.openHelper.readableDatabase)
 
             val memoryItems = runBlocking { plaintextDb.memoryDao().getAll() }
             val auditLogs = runBlocking { plaintextDb.auditLogDao().getAll() }
+            val reminders = runBlocking { plaintextDb.reminderDao().getAll() }
+            val embeddings = runBlocking { plaintextDb.memoryEmbeddingDao().getAll() }
+            val connectorSettings = runBlocking { plaintextDb.connectorSettingDao().getAll() }
             plaintextDb.close()
 
             // 3. Mark state ENCRYPTING and create new SQLCipher encrypted database
@@ -305,6 +318,7 @@ object DatabasePlaintextMigrator {
                 dbFile.name
             )
                 .openHelperFactory(openHelperFactory)
+                .addMigrations(MnemoDatabase.MIGRATION_1_2)
                 .build()
 
             // 4. Insert records within an atomic transaction
@@ -316,17 +330,38 @@ object DatabasePlaintextMigrator {
                     if (auditLogs.isNotEmpty()) {
                         encryptedDb.auditLogDao().insertAll(auditLogs)
                     }
+                    if (reminders.isNotEmpty()) {
+                        encryptedDb.reminderDao().insertAll(reminders)
+                    }
+                    if (embeddings.isNotEmpty()) {
+                        encryptedDb.memoryEmbeddingDao().insertAll(embeddings)
+                    }
+                    if (connectorSettings.isNotEmpty()) {
+                        encryptedDb.connectorSettingDao().upsertAll(connectorSettings)
+                    }
                 }
             }
 
             // 5. Verify integrity, record counts, and schema objects in encrypted database
             val encryptedMemoryCount = runBlocking { encryptedDb.memoryDao().count() }
             val encryptedAuditCount = runBlocking { encryptedDb.auditLogDao().count() }
+            val encryptedReminderCount = runBlocking { encryptedDb.reminderDao().count() }
+            val encryptedEmbeddingCount = runBlocking { encryptedDb.memoryEmbeddingDao().count() }
+            val encryptedSettingCount = runBlocking { encryptedDb.connectorSettingDao().count() }
             check(encryptedMemoryCount == memoryItems.size) {
                 "Memory record count verification failed after migration: expected ${memoryItems.size}, got $encryptedMemoryCount"
             }
             check(encryptedAuditCount == auditLogs.size) {
                 "Audit log count verification failed after migration: expected ${auditLogs.size}, got $encryptedAuditCount"
+            }
+            check(encryptedReminderCount == reminders.size) {
+                "Reminder count verification failed after migration: expected ${reminders.size}, got $encryptedReminderCount"
+            }
+            check(encryptedEmbeddingCount == embeddings.size) {
+                "Embedding count verification failed after migration: expected ${embeddings.size}, got $encryptedEmbeddingCount"
+            }
+            check(encryptedSettingCount == connectorSettings.size) {
+                "Connector setting count verification failed after migration: expected ${connectorSettings.size}, got $encryptedSettingCount"
             }
 
             // Verify all required indexes and FTS virtual table and triggers exist

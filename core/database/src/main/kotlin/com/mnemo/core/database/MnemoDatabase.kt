@@ -4,11 +4,19 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mnemo.core.database.dao.AuditLogDao
+import com.mnemo.core.database.dao.ConnectorSettingDao
 import com.mnemo.core.database.dao.MemoryDao
+import com.mnemo.core.database.dao.MemoryEmbeddingDao
+import com.mnemo.core.database.dao.ReminderDao
 import com.mnemo.core.database.entity.AuditLogEntity
+import com.mnemo.core.database.entity.ConnectorSettingEntity
 import com.mnemo.core.database.entity.FtsMemoryEntity
+import com.mnemo.core.database.entity.MemoryEmbeddingEntity
 import com.mnemo.core.database.entity.MemoryEntity
+import com.mnemo.core.database.entity.ReminderEntity
 import com.mnemo.core.database.migration.DatabasePlaintextMigrator
 import com.mnemo.core.database.security.DatabaseEncryptionKeyProvider
 import kotlinx.coroutines.delay
@@ -26,17 +34,81 @@ import java.util.concurrent.atomic.AtomicInteger
     entities = [
         MemoryEntity::class,
         AuditLogEntity::class,
-        FtsMemoryEntity::class
+        FtsMemoryEntity::class,
+        ReminderEntity::class,
+        MemoryEmbeddingEntity::class,
+        ConnectorSettingEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class MnemoDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun auditLogDao(): AuditLogDao
+    abstract fun reminderDao(): ReminderDao
+    abstract fun memoryEmbeddingDao(): MemoryEmbeddingDao
+    abstract fun connectorSettingDao(): ConnectorSettingDao
 
     companion object {
         const val DATABASE_NAME = "mnemo_local.db"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `reminders` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `due_at` INTEGER,
+                        `status` TEXT NOT NULL,
+                        `source_memory_id` TEXT,
+                        `source_uri` TEXT NOT NULL,
+                        `person_name` TEXT,
+                        `created_at` INTEGER NOT NULL,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reminders_status` ON `reminders` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reminders_due_at` ON `reminders` (`due_at`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `memory_embeddings` (
+                        `id` TEXT NOT NULL,
+                        `memory_id` TEXT NOT NULL,
+                        `chunk_index` INTEGER NOT NULL,
+                        `chunk_text` TEXT NOT NULL,
+                        `vector_blob` BLOB NOT NULL,
+                        `model_version` TEXT NOT NULL,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_embeddings_memory_id` ON `memory_embeddings` (`memory_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_embeddings_model_version` ON `memory_embeddings` (`model_version`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `connector_settings` (
+                        `connector_id` TEXT NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `allowlist_json` TEXT NOT NULL,
+                        `denylist_json` TEXT NOT NULL,
+                        `exclude_sensitive` INTEGER NOT NULL,
+                        `last_sync_at` INTEGER,
+                        `last_error` TEXT,
+                        `config_json` TEXT NOT NULL,
+                        PRIMARY KEY(`connector_id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_connector_settings_enabled` ON `connector_settings` (`enabled`)")
+            }
+        }
 
         @Volatile
         private var instance: MnemoDatabase? = null
@@ -219,6 +291,7 @@ abstract class MnemoDatabase : RoomDatabase() {
                 DATABASE_NAME
             )
                 .openHelperFactory(openHelperFactory)
+                .addMigrations(MIGRATION_1_2)
                 .build()
         }
 
@@ -239,6 +312,7 @@ abstract class MnemoDatabase : RoomDatabase() {
                 dbName
             )
                 .openHelperFactory(openHelperFactory)
+                .addMigrations(MIGRATION_1_2)
                 .build()
         }
 
@@ -251,6 +325,7 @@ abstract class MnemoDatabase : RoomDatabase() {
                 context.applicationContext,
                 MnemoDatabase::class.java
             )
+                .addMigrations(MIGRATION_1_2)
                 .allowMainThreadQueries()
                 .build()
         }
