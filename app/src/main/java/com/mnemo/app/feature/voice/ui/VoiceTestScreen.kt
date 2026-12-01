@@ -76,8 +76,8 @@ fun VoiceTestScreen(
     uiState: VoiceTestUiState,
     onStartListening: () -> Unit,
     onStopListening: () -> Unit,
-    onAskLoki: () -> Unit,
-    onToggleAutoAskLoki: (Boolean) -> Unit,
+    onAskMnemo: () -> Unit,
+    onToggleAutoAskMnemo: (Boolean) -> Unit,
     onInputTextChanged: (String) -> Unit,
     onSpeakText: (String) -> Unit,
     onStopSpeaking: () -> Unit,
@@ -288,10 +288,10 @@ fun VoiceTestScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         OutlinedButton(
-                                            onClick = onAskLoki,
+                                            onClick = onAskMnemo,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
-                                            Text(text = "Ask Loki", style = MaterialTheme.typography.labelSmall)
+                                            Text(text = "Ask Mnemo", style = MaterialTheme.typography.labelSmall)
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -320,13 +320,13 @@ fun VoiceTestScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Auto-send speech to Loki & speak reply",
+                                text = "Auto-send speech to Mnemo & speak reply",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Switch(
-                                checked = uiState.isAutoAskLokiEnabled,
-                                onCheckedChange = onToggleAutoAskLoki
+                                checked = uiState.isAutoAskMnemoEnabled,
+                                onCheckedChange = onToggleAutoAskMnemo
                             )
                         }
 
@@ -365,7 +365,7 @@ fun VoiceTestScreen(
                                 ) {
                                     Icon(imageVector = Icons.Default.MicOff, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (uiState.isAutoAskLokiEnabled) "Stop & Ask Loki" else "Stop Listening")
+                                    Text(if (uiState.isAutoAskMnemoEnabled) "Stop & Ask Mnemo" else "Stop Listening")
                                 }
                             }
                         }
@@ -373,7 +373,7 @@ fun VoiceTestScreen(
                 }
             }
 
-            // 3b. Loki AI Voice Response Card (Phase 2)
+            // 3b. Mnemo AI Voice Response Card (Phase 2)
             item {
                 AnimatedVisibility(visible = uiState.assistantResponse.isNotBlank() || uiState.voiceState == VoiceState.THINKING) {
                     Card(
@@ -393,7 +393,7 @@ fun VoiceTestScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Loki Response (On-Device)",
+                                    text = "Mnemo Response (On-Device)",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -564,7 +564,7 @@ private fun VoiceStateBanner(
             VoiceState.IDLE -> Triple(Color(0xFF64748B), "IDLE — Ready", Icons.Default.CheckCircle)
             VoiceState.LISTENING -> Triple(Color(0xFFEF4444), "LISTENING — Microphone Active", Icons.Default.Mic)
             VoiceState.PROCESSING -> Triple(Color(0xFFF59E0B), "PROCESSING — Decoding Audio", Icons.Default.GraphicEq)
-            VoiceState.THINKING -> Triple(Indigo500, "THINKING — Querying Loki", Icons.Default.Psychology)
+            VoiceState.THINKING -> Triple(Indigo500, "THINKING — Querying Mnemo", Icons.Default.Psychology)
             VoiceState.SPEAKING -> Triple(Emerald500, "SPEAKING — Audio Synthesis", Icons.AutoMirrored.Filled.VolumeUp)
             VoiceState.ERROR -> Triple(Color(0xFFE11D48), "ERROR — Review Details Below", Icons.Default.ErrorOutline)
         }

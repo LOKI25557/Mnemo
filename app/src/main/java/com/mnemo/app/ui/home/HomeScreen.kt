@@ -139,7 +139,7 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Loki Assistant",
+                                text = "Mnemo Assistant",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -199,7 +199,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
 
-                    // Quick Ask Loki search bar
+                    // Quick Ask Mnemo search bar
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -224,7 +224,7 @@ fun HomeScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Ask Loki about contacts, calls, files...",
+                                    text = "Ask Mnemo about contacts, calls, files...",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -556,7 +556,7 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Floating Loki Overlay",
+                                    text = "Floating Mnemo Overlay",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -619,7 +619,7 @@ fun HomeScreen(
             }
         }
 
-        // Centered Floating Dual-Pill Dock ([+] [Ask Loki]) matching the reference UI
+        // Centered Floating Dual-Pill Dock ([+] [Ask Mnemo])
         ObsidianFloatingVoiceDock(
             onAddClick = onNavigateToMemories,
             onVoiceClick = onNavigateToChat,

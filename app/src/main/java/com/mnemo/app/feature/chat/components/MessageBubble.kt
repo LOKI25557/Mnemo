@@ -68,7 +68,7 @@ fun MessageBubble(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (message.isError) Icons.Default.Error else Icons.Default.Assistant,
-                        contentDescription = "Loki Assistant",
+                        contentDescription = "Mnemo Assistant",
                         tint = if (message.isError) MaterialTheme.colorScheme.error else Sky400,
                         modifier = Modifier.size(16.dp)
                     )
@@ -219,7 +219,7 @@ fun LoadingBubble(
                     color = Sky400
                 )
                 Text(
-                    text = "Loki is thinking...",
+                    text = "Mnemo is thinking...",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

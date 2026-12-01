@@ -125,7 +125,7 @@ fun OnboardingScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 OnboardingPillarCard(
                     icon = Icons.Default.Psychology,
-                    title = "Meet Loki, Your Local Assistant",
+                    title = "Meet Mnemo, Your Local Assistant",
                     description = "Search contacts, calendar, files, and semantic memory with grounded sources."
                 )
                 Spacer(modifier = Modifier.height(10.dp))

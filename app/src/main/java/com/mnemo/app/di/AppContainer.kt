@@ -302,7 +302,7 @@ class AppContainer(val context: Context) {
         )
     }
 
-    // 4. Intelligence & Tools Layer (Loki)
+    // 4. Intelligence & Tools Layer (Mnemo)
     val commandParser: RuleBasedCommandParser by lazy {
         RuleBasedCommandParser()
     }
@@ -435,7 +435,7 @@ class AppContainer(val context: Context) {
         )
     }
 
-    // 6. Floating Assistant Overlay (Loki)
+    // 6. Floating Assistant Overlay (Mnemo)
     val overlayPermissionManager: OverlayPermissionManager by lazy {
         OverlayPermissionManager(context)
     }

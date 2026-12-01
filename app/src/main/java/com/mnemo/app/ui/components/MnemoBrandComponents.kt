@@ -201,12 +201,12 @@ fun ObsidianFloatingVoiceDock(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Mic,
-                        contentDescription = "Ask Loki by voice",
+                        contentDescription = "Ask Mnemo by voice",
                         tint = if (isListening) Color.White else LavenderSoft,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = if (isListening) "Listening" else "Ask Loki",
+                        text = if (isListening) "Listening" else "Ask Mnemo",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isListening) Color.White else LavenderSoft
                     )

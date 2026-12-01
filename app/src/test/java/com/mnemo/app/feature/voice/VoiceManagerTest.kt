@@ -221,7 +221,7 @@ class VoiceManagerTest {
     }
 
     @Test
-    fun processVoiceQuery_sendsTranscriptToLokiAndSpeaksResponse() = runTest {
+    fun processVoiceQuery_sendsTranscriptToMnemoAndSpeaksResponse() = runTest {
         fakeRepository.insert(
             MemoryItem(
                 id = "mem_1",

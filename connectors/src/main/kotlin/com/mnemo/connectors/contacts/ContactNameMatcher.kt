@@ -12,7 +12,7 @@ object ContactNameMatcher {
 
     private val noiseWords = setOf(
         "the", "a", "an", "my", "his", "her", "their", "our",
-        "of", "to", "for", "please", "pls", "now", "hey", "ok", "okay", "loki"
+        "of", "to", "for", "please", "pls", "now", "hey", "ok", "okay", "mnemo", "memo"
     )
 
     fun normalizeLetters(raw: String): String {

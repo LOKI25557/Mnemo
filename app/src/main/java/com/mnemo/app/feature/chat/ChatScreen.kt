@@ -206,7 +206,7 @@ fun ChatScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Loki Assistant",
+                                text = "Mnemo Assistant",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -482,7 +482,7 @@ fun ChatScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             convState.transcriptEntries.takeLast(3).forEach { entry ->
                                 Text(
-                                    text = "${if (entry.isUser) "You" else "Loki (Eric)"}: ${entry.text}",
+                                    text = "${if (entry.isUser) "You" else "Mnemo (Eric)"}: ${entry.text}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

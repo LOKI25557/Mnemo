@@ -38,7 +38,7 @@ class AssistantEngine(
         val result = when (command.intent) {
             AssistantIntent.HELP -> {
                 AssistantResult.success(
-                    message = "I am Loki, your offline-first personal memory assistant. " +
+                    message = "I am Mnemo, your offline-first personal memory assistant. " +
                         "Ask me to find contacts, check today's schedule or commitments, search calls or imported chats, locate documents, or open apps."
                 )
             }

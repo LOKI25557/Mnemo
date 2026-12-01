@@ -11,7 +11,7 @@ import com.mnemo.core.model.tool.MnemoTool
 /**
  * Tool for inspecting local call history, missed calls, and last call timestamps.
  * Operates strictly on-device using local Android CallLog ContentProvider.
- * Assigned to Nikitha & Loki.
+ * Assigned to Mnemo Intelligence & Connectors.
  */
 class ViewCallHistoryTool(
     private val callLogConnector: CallLogConnector? = null

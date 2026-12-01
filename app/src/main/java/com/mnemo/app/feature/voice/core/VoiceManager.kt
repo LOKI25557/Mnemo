@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 
 /**
- * High-level coordinator for voice interactions (STT -> Loki AssistantEngine -> TTS).
+ * High-level coordinator for voice interactions (STT -> Mnemo AssistantEngine -> TTS).
  * Maintains [VoiceState] (`IDLE -> LISTENING -> PROCESSING -> THINKING -> SPEAKING -> IDLE`),
  * enforces mutual exclusion between listening and speaking, exposes live partial/final transcripts,
  * and handles timeouts, cancellation, and cleanup cleanly.
@@ -163,7 +163,7 @@ class VoiceManager(
     }
 
     /**
-     * Sends recognized [query] to Loki's [AssistantEngine],
+     * Sends recognized [query] to Mnemo's [AssistantEngine],
      * transitions through [VoiceState.THINKING] -> [VoiceState.SPEAKING],
      * speaks the response via the active [SpeechSpeaker], and returns the [AssistantResult].
      */
@@ -181,7 +181,7 @@ class VoiceManager(
         }
 
         val engine = assistantEngine
-            ?: throw IllegalStateException("Loki AssistantEngine is not connected to VoiceManager.")
+            ?: throw IllegalStateException("Mnemo AssistantEngine is not connected to VoiceManager.")
 
         coordinationMutex.withLock {
             recognizer.stopListening()

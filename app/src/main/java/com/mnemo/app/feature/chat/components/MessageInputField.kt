@@ -67,7 +67,7 @@ fun MessageInputField(
                 onValueChange = onInputTextChanged,
                 placeholder = {
                     Text(
-                        text = if (isListening) "Listening..." else "Ask Loki or type 'Remember: ...'",
+                        text = if (isListening) "Listening..." else "Ask Mnemo or type 'Remember: ...'",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )

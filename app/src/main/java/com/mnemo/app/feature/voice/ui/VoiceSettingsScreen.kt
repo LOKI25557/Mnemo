@@ -173,7 +173,7 @@ fun VoiceSettingsScreen(
                         Text("Speech & Privacy Controls", fontWeight = FontWeight.Bold)
 
                         SettingSwitchRow(
-                            title = "Auto-Speak Loki Answers",
+                            title = "Auto-Speak Mnemo Answers",
                             subtitle = "Automatically read assistant replies aloud",
                             checked = prefs.autoSpeakResponses,
                             onCheckedChange = consentManager::setAutoSpeakResponses
@@ -221,7 +221,7 @@ fun VoiceSettingsScreen(
                         Button(
                             onClick = {
                                 scope.launch {
-                                    speechRouter.speak("Hello, I am Loki, your encrypted personal memory assistant.")
+                                    speechRouter.speak("Hello, I am Mnemo, your encrypted personal memory assistant.")
                                 }
                             },
                             shape = RoundedCornerShape(999.dp),

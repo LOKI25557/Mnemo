@@ -24,7 +24,7 @@ object ElevenLabsConfig {
         ElevenLabsVoicePreset(
             voiceId = "cjVigY5qzO86Huf0OWal",
             name = "Eric",
-            description = "Smooth, trustworthy — Loki default"
+            description = "Smooth, trustworthy — Mnemo default"
         ),
         ElevenLabsVoicePreset(
             voiceId = "JBFqnCBsd6RMkjVDRZzb",

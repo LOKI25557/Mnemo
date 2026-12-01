@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 
 /**
  * ViewModel managing interactions and state for the Offline Voice Assistant screen
- * (Phase 1 offline STT/TTS + Phase 2 Loki AssistantEngine voice pipeline).
+ * (Phase 1 offline STT/TTS + Phase 2 Mnemo AssistantEngine voice pipeline).
  */
 class VoiceTestViewModel(
     private val voiceManager: VoiceManager,
@@ -121,8 +121,8 @@ class VoiceTestViewModel(
         }
     }
 
-    fun setAutoAskLokiEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(isAutoAskLokiEnabled = enabled) }
+    fun setAutoAskMnemoEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isAutoAskMnemoEnabled = enabled) }
     }
 
     fun startListening() {
@@ -178,14 +178,14 @@ class VoiceTestViewModel(
         }
     }
 
-    fun stopListening(submitToLoki: Boolean = _uiState.value.isAutoAskLokiEnabled) {
+    fun stopListening(submitToMnemo: Boolean = _uiState.value.isAutoAskMnemoEnabled) {
         activeListeningJob?.cancel()
         activeListeningJob = null
         viewModelScope.launch {
             voiceManager.stopListening()
             val transcript = _uiState.value.recognizedText.trim()
-            if (submitToLoki && transcript.isNotBlank()) {
-                askLokiWithTranscript(transcript)
+            if (submitToMnemo && transcript.isNotBlank()) {
+                askMnemoWithTranscript(transcript)
             } else {
                 _uiState.update {
                     it.copy(
@@ -200,7 +200,7 @@ class VoiceTestViewModel(
         }
     }
 
-    fun askLokiWithTranscript(transcript: String = _uiState.value.recognizedText) {
+    fun askMnemoWithTranscript(transcript: String = _uiState.value.recognizedText) {
         val cleanQuery = transcript.trim()
         if (cleanQuery.isBlank()) {
             _uiState.update {
@@ -216,7 +216,7 @@ class VoiceTestViewModel(
         activePipelineJob = viewModelScope.launch {
             try {
                 _uiState.update {
-                    it.copy(statusMessage = "Thinking with Loki on-device...")
+                    it.copy(statusMessage = "Thinking with Mnemo on-device...")
                 }
                 val result = voiceManager.processVoiceQuery(
                     query = cleanQuery,
@@ -226,9 +226,9 @@ class VoiceTestViewModel(
                     it.copy(
                         assistantResponse = result.message,
                         statusMessage = if (result.isSuccess) {
-                            "Loki response completed."
+                            "Mnemo response completed."
                         } else {
-                            result.error?.message ?: "Loki could not complete the request."
+                            result.error?.message ?: "Mnemo could not complete the request."
                         }
                     )
                 }

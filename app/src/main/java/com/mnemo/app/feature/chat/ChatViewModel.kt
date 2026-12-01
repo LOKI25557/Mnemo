@@ -44,7 +44,7 @@ class ChatViewModel(
                 messages = listOf(
                     ChatMessage(
                         sender = MessageSender.ASSISTANT,
-                        text = "Hello! I am Loki, your personal memory assistant inside Mnemo. Your memories and queries stay encrypted on this device.\n\n" +
+                        text = "Hello! I am Mnemo, your personal memory assistant. Your memories and queries stay encrypted on this device.\n\n" +
                             "Ask me about your contacts, calendar, call history, messages, files, or saved memories — by typing or tapping the mic."
                     )
                 ),
@@ -169,7 +169,7 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 if (isGreeting(rawQuery)) {
-                    val reply = "Hello! I am Loki, your private personal memory assistant. How can I help you today?"
+                    val reply = "Hello! I am Mnemo, your private personal memory assistant. How can I help you today?"
                     val greetingMessage = ChatMessage(
                         sender = MessageSender.ASSISTANT,
                         text = reply
@@ -492,7 +492,6 @@ class ChatViewModel(
         val clean = query.trim().lowercase(Locale.ROOT).trimEnd('.', '!', '?')
         return clean == "hello" || clean == "hi" || clean == "hey" ||
             clean == "hello mnemo" || clean == "hi mnemo" || clean == "hey mnemo" ||
-            clean == "hello loki" || clean == "hi loki" || clean == "hey loki" ||
             clean == "good morning" || clean == "good afternoon" || clean == "good evening"
     }
 

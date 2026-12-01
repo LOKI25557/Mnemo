@@ -19,7 +19,7 @@ class MetadataJsonSerializerAndFtsTest {
     fun metadataRoundtripPreservesSpecialCharacters() {
         val original = mapOf(
             "package" to "com.whatsapp",
-            "quote_value" to "Hello \"Loki\" \\ test",
+            "quote_value" to "Hello \"Mnemo\" \\ test",
             "multiline" to "Line1\nLine2\tTabbed",
             "archiveId" to "chat-01"
         )

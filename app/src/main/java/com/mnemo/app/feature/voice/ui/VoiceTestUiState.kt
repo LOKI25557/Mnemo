@@ -18,7 +18,7 @@ data class VoiceTestUiState(
     val modelLocation: String? = null,
     val isTtsAvailable: Boolean = false,
     val ttsVoiceName: String? = null,
-    val isAutoAskLokiEnabled: Boolean = true,
+    val isAutoAskMnemoEnabled: Boolean = true,
     val errorMessage: String? = null,
     val statusMessage: String? = null
 )
