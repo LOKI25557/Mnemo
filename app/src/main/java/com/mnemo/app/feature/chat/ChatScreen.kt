@@ -1,12 +1,14 @@
 package com.mnemo.app.feature.chat
 
-import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,18 +25,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Assistant
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -43,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,14 +62,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mnemo.app.feature.chat.components.LoadingBubble
 import com.mnemo.app.feature.chat.components.MessageBubble
 import com.mnemo.app.feature.chat.components.MessageInputField
 import com.mnemo.app.feature.memory.AddMemoryDialog
+import com.mnemo.app.feature.voice.core.VoiceState
 import com.mnemo.app.ui.theme.Emerald500
+import com.mnemo.app.ui.theme.Indigo500
 import com.mnemo.app.ui.theme.Sky400
 import com.mnemo.core.model.DataSourceType
 
@@ -70,39 +90,64 @@ fun ChatScreen(
     onSaveMemory: (title: String, content: String, sourceType: DataSourceType) -> Unit,
     onClearChat: () -> Unit,
     onClearError: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onStartVoiceListening: () -> Unit = {},
+    onStopVoiceListening: () -> Unit = {},
+    onCancelVoice: () -> Unit = {},
+    onSpeakMessage: (String) -> Unit = {},
+    onStopSpeaking: () -> Unit = {},
+    onToggleAutoSpeak: (Boolean) -> Unit = {},
+    onRetryLastQuery: () -> Unit = {},
+    onQuickQuery: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
     var showAddMemoryDialog by remember { mutableStateOf(false) }
+    var showClearConfirmDialog by remember { mutableStateOf(false) }
 
-    val speechRecognizerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spokenText = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-            if (!spokenText.isNullOrBlank()) {
-                onInputTextChanged(spokenText)
+    val isListening = uiState.voiceState == VoiceState.LISTENING || uiState.voiceState == VoiceState.PROCESSING
+    val isSpeaking = uiState.voiceState == VoiceState.SPEAKING
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                onCancelVoice()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            onStartVoiceListening()
+        } else {
+            Toast.makeText(context, "Microphone permission is required for voice input.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val onMicAction = {
+        if (isListening) {
+            onStopVoiceListening()
+        } else {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                onStartVoiceListening()
+            } else {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
     }
 
-    val onVoiceInput = {
-        try {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Mnemo...")
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            }
-            speechRecognizerLauncher.launch(intent)
-        } catch (_: Exception) {
-            Toast.makeText(context, "Voice speech recognition unavailable", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // Auto-scroll to latest message
     LaunchedEffect(uiState.messages.size, uiState.isLoading) {
         val totalItems = uiState.messages.size + (if (uiState.isLoading) 1 else 0)
         if (totalItems > 0) {
@@ -132,7 +177,7 @@ fun ChatScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Assistant",
+                                text = "Loki Assistant",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -140,11 +185,14 @@ fun ChatScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(6.dp)
-                                        .background(Emerald500, CircleShape)
+                                        .background(
+                                            if (uiState.isCloudVoiceActive) Indigo500 else Emerald500,
+                                            CircleShape
+                                        )
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "On-Device • Offline",
+                                    text = uiState.voiceModeLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -153,6 +201,23 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    if (isSpeaking) {
+                        IconButton(onClick = onStopSpeaking) {
+                            Icon(
+                                imageVector = Icons.Default.Stop,
+                                contentDescription = "Stop speaking",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = { onToggleAutoSpeak(!uiState.isAutoSpeakEnabled) }) {
+                            Icon(
+                                imageVector = if (uiState.isAutoSpeakEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = if (uiState.isAutoSpeakEnabled) "Auto-speak enabled" else "Auto-speak muted",
+                                tint = if (uiState.isAutoSpeakEnabled) Emerald500 else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     IconButton(onClick = { showAddMemoryDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.BookmarkAdd,
@@ -160,7 +225,7 @@ fun ChatScreen(
                             tint = Sky400
                         )
                     }
-                    IconButton(onClick = onClearChat) {
+                    IconButton(onClick = { showClearConfirmDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.DeleteSweep,
                             contentDescription = "Clear Chat",
@@ -174,15 +239,72 @@ fun ChatScreen(
             )
         },
         bottomBar = {
-            MessageInputField(
-                inputText = uiState.inputText,
-                onInputTextChanged = onInputTextChanged,
-                onSendMessage = onSendMessage,
-                onOpenAddMemoryDialog = { showAddMemoryDialog = true },
-                onVoiceInputClick = onVoiceInput,
-                isLoading = uiState.isLoading,
-                modifier = Modifier.imePadding()
-            )
+            Column(modifier = Modifier.imePadding()) {
+                AnimatedVisibility(visible = isListening || uiState.partialTranscript.isNotBlank()) {
+                    Surface(
+                        color = Indigo500.copy(alpha = 0.12f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = Icons.Default.GraphicEq,
+                                        contentDescription = null,
+                                        tint = Sky400,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = uiState.partialTranscript.ifBlank { "Listening offline via Vosk..." },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                TextButton(onClick = onStopVoiceListening) {
+                                    Text("Send")
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Sky400
+                            )
+                        }
+                    }
+                }
+
+                if (uiState.suggestedFollowUps.isNotEmpty() && uiState.messages.size <= 2 && !isListening) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        uiState.suggestedFollowUps.forEach { suggestion ->
+                            AssistChip(
+                                onClick = { onQuickQuery(suggestion) },
+                                label = { Text(suggestion, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+
+                MessageInputField(
+                    inputText = uiState.inputText,
+                    onInputTextChanged = onInputTextChanged,
+                    onSendMessage = onSendMessage,
+                    onOpenAddMemoryDialog = { showAddMemoryDialog = true },
+                    onVoiceInputClick = onMicAction,
+                    isLoading = uiState.isLoading,
+                    isListening = isListening
+                )
+            }
         }
     ) { paddingValues ->
         Column(
@@ -190,7 +312,6 @@ fun ChatScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Error banner if any
             if (uiState.errorMessage != null) {
                 Card(
                     modifier = Modifier
@@ -220,6 +341,15 @@ fun ChatScreen(
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.weight(1f)
                         )
+                        if (uiState.lastFailedQuery != null) {
+                            IconButton(onClick = onRetryLastQuery) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Retry",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
                         TextButton(onClick = onClearError) {
                             Text("Dismiss", color = MaterialTheme.colorScheme.error)
                         }
@@ -227,7 +357,6 @@ fun ChatScreen(
                 }
             }
 
-            // Message list
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -236,8 +365,18 @@ fun ChatScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val lastAssistantId = uiState.messages.lastOrNull { it.sender == MessageSender.ASSISTANT }?.id
                 items(uiState.messages, key = { it.id }) { message ->
-                    MessageBubble(message = message)
+                    MessageBubble(
+                        message = message,
+                        isSpeakingThis = isSpeaking && message.id == lastAssistantId,
+                        onCopyClick = { text ->
+                            clipboardManager.setText(AnnotatedString(text))
+                            Toast.makeText(context, "Copied response", Toast.LENGTH_SHORT).show()
+                        },
+                        onSpeakClick = onSpeakMessage,
+                        onStopSpeakingClick = onStopSpeaking
+                    )
                 }
 
                 if (uiState.isLoading) {
@@ -254,6 +393,29 @@ fun ChatScreen(
             onDismissRequest = { showAddMemoryDialog = false },
             onConfirm = { title, content, sourceType ->
                 onSaveMemory(title, content, sourceType)
+            }
+        )
+    }
+
+    if (showClearConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmDialog = false },
+            title = { Text("Clear Conversation?") },
+            text = { Text("This clears the current chat messages on screen. Your saved encrypted memories will remain intact.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirmDialog = false
+                        onClearChat()
+                    }
+                ) {
+                    Text("Clear")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirmDialog = false }) {
+                    Text("Cancel")
+                }
             }
         )
     }

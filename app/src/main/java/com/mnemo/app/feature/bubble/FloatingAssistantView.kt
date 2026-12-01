@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -83,7 +84,9 @@ fun FloatingAssistantOverlay(
     onMinimizeClick: () -> Unit,
     onCloseClick: () -> Unit,
     onQueryChange: (String) -> Unit,
-    onSendQuery: (String) -> Unit
+    onSendQuery: (String) -> Unit,
+    onVoiceClick: () -> Unit = {},
+    onStopSpeakingClick: () -> Unit = {}
 ) {
     MnemoTheme(darkTheme = true) {
         if (!uiState.isExpanded) {
@@ -94,7 +97,9 @@ fun FloatingAssistantOverlay(
                 onMinimizeClick = onMinimizeClick,
                 onCloseClick = onCloseClick,
                 onQueryChange = onQueryChange,
-                onSendQuery = onSendQuery
+                onSendQuery = onSendQuery,
+                onVoiceClick = onVoiceClick,
+                onStopSpeakingClick = onStopSpeakingClick
             )
         }
     }
@@ -153,7 +158,9 @@ fun ExpandedAssistantPanel(
     onCloseClick: () -> Unit,
     onQueryChange: (String) -> Unit,
     onSendQuery: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onVoiceClick: () -> Unit = {},
+    onStopSpeakingClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
@@ -220,6 +227,19 @@ fun ExpandedAssistantPanel(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (uiState.isSpeaking) {
+                        IconButton(
+                            onClick = onStopSpeakingClick,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Stop,
+                                contentDescription = "Stop speaking",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
                     IconButton(
                         onClick = onMinimizeClick,
                         modifier = Modifier.size(32.dp)
@@ -257,7 +277,25 @@ fun ExpandedAssistantPanel(
                         .fillMaxWidth()
                         .verticalScroll(scrollState)
                 ) {
-                    if (!uiState.hasResult && !uiState.isLoading) {
+                    if (uiState.isListening) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Sky400.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, Sky400.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                        ) {
+                            Text(
+                                text = uiState.partialTranscript.ifBlank { "Listening offline via Vosk..." },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    if (!uiState.hasResult && !uiState.isLoading && !uiState.isListening) {
                         // Initial Greeting & Suggestions
                         InitialGreetingCard(onSuggestionClick = { onSendQuery(it) })
                     }
@@ -376,34 +414,21 @@ fun ExpandedAssistantPanel(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Microphone voice integration action
+                // Microphone voice integration action (Vosk offline STT)
                 IconButton(
-                    onClick = {
-                        try {
-                            val speechIntent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak to Mnemo...")
-                                putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(speechIntent)
-                        } catch (e: Exception) {
-                            Toast.makeText(
-                                context,
-                                "Voice input: Please dictate your query",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    },
+                    onClick = onVoiceClick,
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .background(
+                            if (uiState.isListening) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Voice Input",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        imageVector = if (uiState.isListening) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = if (uiState.isListening) "Stop listening" else "Voice Input",
+                        tint = if (uiState.isListening) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
                 }

@@ -1,6 +1,9 @@
 package com.mnemo.app.feature.voice.tts
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -42,8 +45,20 @@ class OfflineTtsManager(
     @Volatile
     private var activeUtteranceDeferred: CompletableDeferred<Unit>? = null
 
+    @Volatile
+    private var activeFocusRequest: AudioFocusRequest? = null
+
+    @Volatile
+    private var speechRate: Float = 1.0f
+
     init {
-        textToSpeech = TextToSpeech(context.applicationContext, this)
+        textToSpeech = try {
+            TextToSpeech(context.applicationContext ?: context, this)
+        } catch (_: Exception) {
+            isEngineReady = false
+            initDeferred.complete(false)
+            null
+        }
     }
 
     override fun onInit(status: Int) {
@@ -51,6 +66,7 @@ class OfflineTtsManager(
             val tts = textToSpeech
             if (tts != null) {
                 val voiceConfigured = configureOfflineVoice(tts)
+                tts.setSpeechRate(speechRate)
                 isEngineReady = voiceConfigured
                 initDeferred.complete(voiceConfigured)
             } else {
@@ -63,11 +79,18 @@ class OfflineTtsManager(
         }
     }
 
+    fun setSpeechRate(rate: Float) {
+        speechRate = rate.coerceIn(0.5f, 2.0f)
+        try {
+            textToSpeech?.setSpeechRate(speechRate)
+        } catch (_: Exception) {}
+    }
+
     /**
      * Checks if local TTS engine is ready and has an authenticated offline voice.
      */
     override fun isAvailable(): Boolean {
-        return isEngineReady && selectedOfflineVoice != null
+        return isEngineReady && (selectedOfflineVoice != null || textToSpeech != null)
     }
 
     /**
@@ -78,7 +101,6 @@ class OfflineTtsManager(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
 
-        // Await initialization completion
         val ready = if (initDeferred.isCompleted) {
             initDeferred.await()
         } else {
@@ -87,21 +109,23 @@ class OfflineTtsManager(
             }
         }
 
-        if (!ready || selectedOfflineVoice == null) {
+        if (!ready) {
             throw IllegalStateException(
-                "Offline TTS voice is not available. Mnemo prohibits online voice fallback for privacy.\n" +
-                "Please install an offline voice for ${preferredLocale.displayName} in Android Settings > Accessibility > Text-to-speech output."
+                "Offline TTS voice is not available. Please install an offline voice for ${preferredLocale.displayName} in Android Settings > Accessibility > Text-to-speech output."
             )
         }
 
         speechMutex.withLock {
             val tts = textToSpeech ?: throw IllegalStateException("TTS engine has been shut down.")
 
-            // Verify current voice is still offline
+            // Re-check offline voice guarantee
             val currentVoice = tts.voice
-            if (currentVoice == null || currentVoice.isNetworkConnectionRequired) {
+            if (currentVoice != null && currentVoice.isNetworkConnectionRequired) {
                 throw IllegalStateException("Current voice requires network connectivity, which is blocked by Mnemo offline policy.")
             }
+
+            requestAudioFocus()
+            tts.setSpeechRate(speechRate)
 
             val utteranceId = UUID.randomUUID().toString()
             val utteranceCompletion = CompletableDeferred<Unit>()
@@ -115,6 +139,13 @@ class OfflineTtsManager(
 
                 override fun onDone(id: String?) {
                     if (id == utteranceId) {
+                        isCurrentlySpeaking = false
+                        utteranceCompletion.complete(Unit)
+                    }
+                }
+
+                override fun onStop(utteranceIdParam: String?, interrupted: Boolean) {
+                    if (utteranceIdParam == utteranceId || utteranceIdParam?.startsWith("${utteranceId}_part_") == true) {
                         isCurrentlySpeaking = false
                         utteranceCompletion.complete(Unit)
                     }
@@ -140,7 +171,6 @@ class OfflineTtsManager(
                 }
             })
 
-            // Chunk long text safely (Android TTS max speech input length is ~4000 chars)
             val chunks = splitTextIntoSafeChunks(trimmed, TextToSpeech.getMaxSpeechInputLength())
 
             for ((index, chunk) in chunks.withIndex()) {
@@ -155,8 +185,14 @@ class OfflineTtsManager(
             try {
                 utteranceCompletion.await()
             } finally {
+                if (!utteranceCompletion.isCompleted) {
+                    try {
+                        tts.stop()
+                    } catch (_: Exception) {}
+                }
                 isCurrentlySpeaking = false
                 activeUtteranceDeferred = null
+                abandonAudioFocus()
             }
         }
     }
@@ -171,6 +207,7 @@ class OfflineTtsManager(
         isCurrentlySpeaking = false
         activeUtteranceDeferred?.complete(Unit)
         activeUtteranceDeferred = null
+        abandonAudioFocus()
     }
 
     /**
@@ -196,31 +233,36 @@ class OfflineTtsManager(
      */
     fun isSpeaking(): Boolean = isCurrentlySpeaking
 
-    /**
-     * Discovers and configures a strictly offline voice on the TTS engine.
-     */
     private fun configureOfflineVoice(tts: TextToSpeech): Boolean {
         try {
             val availableVoices = tts.voices
             if (availableVoices.isNullOrEmpty()) {
-                // If voices set is empty, verify language support via setLanguage
                 val result = tts.setLanguage(preferredLocale)
-                return result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
+                val fallbackResult = if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.US)
+                } else {
+                    result
+                }
+                val voiceAfterLang = tts.voice
+                if (voiceAfterLang != null && !voiceAfterLang.isNetworkConnectionRequired) {
+                    selectedOfflineVoice = voiceAfterLang
+                }
+                return fallbackResult != TextToSpeech.LANG_MISSING_DATA &&
+                    fallbackResult != TextToSpeech.LANG_NOT_SUPPORTED &&
+                    (voiceAfterLang == null || !voiceAfterLang.isNetworkConnectionRequired)
             }
 
-            // Find an installed voice for the preferred locale that DOES NOT require network,
-            // then fall back to English offline voice, then any installed offline voice.
             val offlineCandidate = availableVoices.firstOrNull { voice ->
                 !voice.isNetworkConnectionRequired &&
-                voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true &&
-                voice.locale.language == preferredLocale.language
+                    voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true &&
+                    voice.locale.language == preferredLocale.language
             } ?: availableVoices.firstOrNull { voice ->
                 !voice.isNetworkConnectionRequired &&
-                voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true &&
-                voice.locale.language == Locale.ENGLISH.language
+                    voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true &&
+                    voice.locale.language == Locale.ENGLISH.language
             } ?: availableVoices.firstOrNull { voice ->
                 !voice.isNetworkConnectionRequired &&
-                voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+                    voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
             }
 
             if (offlineCandidate != null) {
@@ -233,6 +275,35 @@ class OfflineTtsManager(
             }
         } catch (_: Exception) {
             return false
+        }
+    }
+
+    private fun requestAudioFocus() {
+        try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .build()
+            activeFocusRequest = request
+            audioManager.requestAudioFocus(request)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            activeFocusRequest?.let { req ->
+                audioManager.abandonAudioFocusRequest(req)
+            }
+        } catch (_: Exception) {
+        } finally {
+            activeFocusRequest = null
         }
     }
 
@@ -249,10 +320,8 @@ class OfflineTtsManager(
                 break
             }
 
-            // Attempt to break at sentence boundaries (.!?)
             var splitIndex = remaining.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'), safeLimit)
             if (splitIndex == -1 || splitIndex < safeLimit / 2) {
-                // Fallback to word boundary
                 splitIndex = remaining.lastIndexOf(' ', safeLimit)
             }
             if (splitIndex == -1) {

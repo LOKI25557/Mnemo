@@ -164,10 +164,18 @@ fun MnemoNavHost(
                 ChatScreen(
                     uiState = chatUiState,
                     onInputTextChanged = chatViewModel::onInputTextChanged,
-                    onSendMessage = chatViewModel::sendMessage,
+                    onSendMessage = { chatViewModel.sendMessage(speakResponse = false) },
                     onSaveMemory = chatViewModel::saveDirectMemory,
                     onClearChat = chatViewModel::clearChat,
-                    onClearError = chatViewModel::clearError
+                    onClearError = chatViewModel::clearError,
+                    onStartVoiceListening = chatViewModel::startVoiceListening,
+                    onStopVoiceListening = chatViewModel::stopVoiceListeningAndSubmit,
+                    onCancelVoice = chatViewModel::cancelVoiceSession,
+                    onSpeakMessage = chatViewModel::speakMessage,
+                    onStopSpeaking = chatViewModel::stopSpeaking,
+                    onToggleAutoSpeak = chatViewModel::setAutoSpeakEnabled,
+                    onRetryLastQuery = chatViewModel::retryLastQuery,
+                    onQuickQuery = chatViewModel::sendQuickQuery
                 )
             }
 

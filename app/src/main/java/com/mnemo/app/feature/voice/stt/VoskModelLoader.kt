@@ -33,6 +33,9 @@ class VoskModelLoader(private val context: Context) {
     private val _loadState = MutableStateFlow(ModelLoadState.NOT_LOADED)
     val loadState: StateFlow<ModelLoadState> = _loadState.asStateFlow()
 
+    private val _extractionProgress = MutableStateFlow(0f)
+    val extractionProgress: StateFlow<Float> = _extractionProgress.asStateFlow()
+
     /**
      * Checks if a valid Vosk model directory is present on device or bundled in assets.
      */
@@ -70,6 +73,7 @@ class VoskModelLoader(private val context: Context) {
                 // 1. Check existing unpacked directory in internal/external storage
                 val existingDir = findModelDirectory()
                 if (existingDir != null && isValidModelDirectory(existingDir)) {
+                    _extractionProgress.value = 1f
                     val model = Model(existingDir.absolutePath)
                     cachedModel = model
                     _loadState.value = ModelLoadState.READY
@@ -79,10 +83,13 @@ class VoskModelLoader(private val context: Context) {
                 // 2. Check if a model exists in APK assets to unpack atomically
                 if (hasAssetModel()) {
                     _loadState.value = ModelLoadState.EXTRACTING
+                    _extractionProgress.value = 0.02f
                     val assetName = resolveAssetModelName()
                     val modelPath = copyAssetFolderToInternal(assetName).getOrThrow()
+                    _extractionProgress.value = 0.95f
                     val model = Model(modelPath)
                     cachedModel = model
+                    _extractionProgress.value = 1f
                     _loadState.value = ModelLoadState.READY
                     return@withContext model
                 }
@@ -105,7 +112,12 @@ class VoskModelLoader(private val context: Context) {
      * Releases cached model memory if needed.
      */
     fun release() {
+        try {
+            cachedModel?.close()
+        } catch (_: Exception) {
+        }
         cachedModel = null
+        _extractionProgress.value = 0f
         _loadState.value = ModelLoadState.NOT_LOADED
     }
 
@@ -177,7 +189,9 @@ class VoskModelLoader(private val context: Context) {
                 return Result.failure(IOException("Unable to create staging directory: ${tempDir.absolutePath}"))
             }
 
-            copyAssetRecursively(assetFolder, tempDir)
+            val totalFiles = countAssetFiles(assetFolder).coerceAtLeast(1)
+            val copiedCounter = intArrayOf(0)
+            copyAssetRecursively(assetFolder, tempDir, totalFiles, copiedCounter)
 
             if (!isValidModelDirectory(tempDir)) {
                 tempDir.deleteRecursively()
@@ -203,7 +217,23 @@ class VoskModelLoader(private val context: Context) {
         }
     }
 
-    private fun copyAssetRecursively(assetPath: String, destDir: File) {
+    private fun countAssetFiles(assetPath: String): Int {
+        val assets = context.assets.list(assetPath) ?: return 0
+        var count = 0
+        for (item in assets) {
+            val fullAssetPath = if (assetPath.isEmpty()) item else "$assetPath/$item"
+            val subAssets = context.assets.list(fullAssetPath)
+            count += if (subAssets.isNullOrEmpty()) 1 else countAssetFiles(fullAssetPath)
+        }
+        return count
+    }
+
+    private fun copyAssetRecursively(
+        assetPath: String,
+        destDir: File,
+        totalFiles: Int,
+        copiedCounter: IntArray
+    ) {
         val assets = context.assets.list(assetPath) ?: return
         for (item in assets) {
             val fullAssetPath = if (assetPath.isEmpty()) item else "$assetPath/$item"
@@ -215,12 +245,14 @@ class VoskModelLoader(private val context: Context) {
                         input.copyTo(output, bufferSize = DEFAULT_BUFFER_SIZE)
                     }
                 }
+                copiedCounter[0] += 1
+                _extractionProgress.value = (copiedCounter[0].toFloat() / totalFiles.toFloat()).coerceIn(0.05f, 0.92f)
             } else {
                 val subDir = File(destDir, item)
                 if (!subDir.exists() && !subDir.mkdirs()) {
                     throw IOException("Failed to create model subdirectory: ${subDir.absolutePath}")
                 }
-                copyAssetRecursively(fullAssetPath, subDir)
+                copyAssetRecursively(fullAssetPath, subDir, totalFiles, copiedCounter)
             }
         }
     }

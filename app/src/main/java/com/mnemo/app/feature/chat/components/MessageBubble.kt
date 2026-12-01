@@ -15,10 +15,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Assistant
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,7 +41,11 @@ import java.util.Locale
 @Composable
 fun MessageBubble(
     message: ChatMessage,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSpeakingThis: Boolean = false,
+    onCopyClick: ((String) -> Unit)? = null,
+    onSpeakClick: ((String) -> Unit)? = null,
+    onStopSpeakingClick: (() -> Unit)? = null
 ) {
     val isUser = message.sender == MessageSender.USER
     val timeString = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestamp))
@@ -60,7 +68,7 @@ fun MessageBubble(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (message.isError) Icons.Default.Error else Icons.Default.Assistant,
-                        contentDescription = "Assistant",
+                        contentDescription = "Loki Assistant",
                         tint = if (message.isError) MaterialTheme.colorScheme.error else Sky400,
                         modifier = Modifier.size(16.dp)
                     )
@@ -115,12 +123,53 @@ fun MessageBubble(
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = timeString,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.6f),
-                    modifier = Modifier.align(Alignment.End)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!isUser && (onCopyClick != null || onSpeakClick != null)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (onCopyClick != null) {
+                                IconButton(
+                                    onClick = { onCopyClick(message.text) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "Copy response",
+                                        tint = contentColor.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                            if (onSpeakClick != null) {
+                                IconButton(
+                                    onClick = {
+                                        if (isSpeakingThis) onStopSpeakingClick?.invoke()
+                                        else onSpeakClick(message.text)
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSpeakingThis) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = if (isSpeakingThis) "Stop speaking" else "Replay voice",
+                                        tint = if (isSpeakingThis) MaterialTheme.colorScheme.error else Sky400,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+
+                    Text(
+                        text = timeString,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor.copy(alpha = 0.6f)
+                    )
+                }
             }
         }
     }
@@ -170,7 +219,7 @@ fun LoadingBubble(
                     color = Sky400
                 )
                 Text(
-                    text = "Searching local memory on-device...",
+                    text = "Loki is thinking...",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

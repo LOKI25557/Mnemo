@@ -2,10 +2,14 @@ package com.mnemo.app.feature.chat
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mnemo.app.feature.voice.core.VoiceManager
+import com.mnemo.app.feature.voice.core.VoiceState
 import com.mnemo.core.model.DataSourceType
 import com.mnemo.core.model.MemoryItem
 import com.mnemo.core.model.repository.MemoryRepository
 import com.mnemo.intelligence.AssistantEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,25 +20,52 @@ import java.util.UUID
 
 class ChatViewModel(
     private val assistantEngine: AssistantEngine,
-    private val memoryRepository: MemoryRepository
+    private val memoryRepository: MemoryRepository,
+    private val voiceManager: VoiceManager? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
+    private var listeningJob: Job? = null
+    private var speakingJob: Job? = null
+
     init {
-        // Initial assistant greeting
         _uiState.update { state ->
             state.copy(
                 messages = listOf(
                     ChatMessage(
                         sender = MessageSender.ASSISTANT,
-                        text = "Hello! I am Mnemo, your on-device private assistant. All your queries and memories stay strictly on this device.\n\n" +
-                               "Ask me about your contacts, calendar, messages, files, or saved memories. " +
-                               "You can also save information by typing \"Remember: <text>\" or using the Save Memory action."
+                        text = "Hello! I am Loki, your personal memory assistant inside Mnemo. Your memories and queries stay encrypted on this device.\n\n" +
+                            "Ask me about your contacts, calendar, call history, messages, files, or saved memories — by typing or tapping the mic."
                     )
+                ),
+                suggestedFollowUps = listOf(
+                    "What is on my schedule today?",
+                    "Show recent missed calls",
+                    "Search my saved memories"
                 )
             )
+        }
+
+        voiceManager?.let { vm ->
+            viewModelScope.launch {
+                vm.voiceState.collect { state ->
+                    _uiState.update { it.copy(voiceState = state) }
+                }
+            }
+            viewModelScope.launch {
+                vm.partialTranscript.collect { partial ->
+                    _uiState.update { it.copy(partialTranscript = partial) }
+                }
+            }
+            viewModelScope.launch {
+                vm.errorMessage.collect { err ->
+                    if (err != null) {
+                        _uiState.update { it.copy(errorMessage = err) }
+                    }
+                }
+            }
         }
     }
 
@@ -42,37 +73,64 @@ class ChatViewModel(
         _uiState.update { it.copy(inputText = newText) }
     }
 
-    fun sendMessage() {
+    fun setAutoSpeakEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isAutoSpeakEnabled = enabled) }
+        if (!enabled) {
+            stopSpeaking()
+        }
+    }
+
+    fun sendQuickQuery(query: String) {
+        if (query.isBlank() || _uiState.value.isLoading) return
+        _uiState.update { it.copy(inputText = query) }
+        sendMessage(speakResponse = false)
+    }
+
+    fun sendMessage(speakResponse: Boolean = false) {
         val rawQuery = _uiState.value.inputText.trim()
         if (rawQuery.isBlank() || _uiState.value.isLoading) return
+        submitQueryInternal(rawQuery, speakResponse)
+    }
 
+    fun retryLastQuery() {
+        val failed = _uiState.value.lastFailedQuery ?: return
+        if (_uiState.value.isLoading) return
+        submitQueryInternal(failed, speakResponse = false)
+    }
+
+    private fun submitQueryInternal(rawQuery: String, speakResponse: Boolean) {
         val userMessage = ChatMessage(
             sender = MessageSender.USER,
             text = rawQuery
         )
 
-        // Clear input and append user message
         _uiState.update { state ->
             state.copy(
                 messages = state.messages + userMessage,
                 inputText = "",
                 isLoading = true,
-                errorMessage = null
+                errorMessage = null,
+                lastFailedQuery = null,
+                partialTranscript = ""
             )
         }
 
         viewModelScope.launch {
             try {
                 if (isGreeting(rawQuery)) {
+                    val reply = "Hello! I am Loki, your private personal memory assistant. How can I help you today?"
                     val greetingMessage = ChatMessage(
                         sender = MessageSender.ASSISTANT,
-                        text = "Hello! I am Mnemo, your private on-device assistant. I operate completely offline with no network permissions. How can I help you today?"
+                        text = reply
                     )
                     _uiState.update { state ->
                         state.copy(
                             messages = state.messages + greetingMessage,
                             isLoading = false
                         )
+                    }
+                    if (speakResponse && _uiState.value.isAutoSpeakEnabled) {
+                        speakTextInternal(reply)
                     }
                 } else if (isMemorySaveIntent(rawQuery)) {
                     val memoryContent = extractMemoryContent(rawQuery)
@@ -83,12 +141,12 @@ class ChatViewModel(
                         content = memoryContent,
                         timestamp = System.currentTimeMillis()
                     )
-                    // Persist to encrypted local database
                     memoryRepository.insert(memoryItem)
 
+                    val reply = "Memory saved to encrypted local storage:\n\n\"${memoryItem.content}\""
                     val assistantMessage = ChatMessage(
                         sender = MessageSender.ASSISTANT,
-                        text = "Memory saved to encrypted local storage:\n\n\"${memoryItem.content}\"",
+                        text = reply,
                         sources = listOf(memoryItem.toSourceReference())
                     )
                     _uiState.update { state ->
@@ -97,11 +155,12 @@ class ChatViewModel(
                             isLoading = false
                         )
                     }
+                    if (speakResponse && _uiState.value.isAutoSpeakEnabled) {
+                        speakTextInternal(reply)
+                    }
                 } else {
-                    // Send query to AssistantEngine
                     val result = assistantEngine.processQuery(rawQuery)
 
-                    // If engine found no sources, check if query contains natural language memory search phrases
                     val finalMessage = if (result.sources.isEmpty()) {
                         val searchPhrase = extractSearchPhrase(rawQuery)
                         val fallbackItems = if (searchPhrase.isNotBlank() && searchPhrase != rawQuery.lowercase(Locale.ROOT)) {
@@ -148,8 +207,14 @@ class ChatViewModel(
                         state.copy(
                             messages = state.messages + finalMessage,
                             isLoading = false,
-                            errorMessage = if (!result.isSuccess && finalMessage.sources.isEmpty()) result.error?.message else null
+                            lastFailedQuery = if (!result.isSuccess && finalMessage.sources.isEmpty()) rawQuery else null,
+                            errorMessage = if (!result.isSuccess && finalMessage.sources.isEmpty()) result.error?.message else null,
+                            pendingClarificationItems = if (result.requiresConfirmation) result.data else emptyList()
                         )
+                    }
+
+                    if (speakResponse && _uiState.value.isAutoSpeakEnabled && finalMessage.text.isNotBlank()) {
+                        speakTextInternal(finalMessage.text)
                     }
                 }
             } catch (e: Exception) {
@@ -163,9 +228,87 @@ class ChatViewModel(
                     state.copy(
                         messages = state.messages + assistantMessage,
                         isLoading = false,
+                        lastFailedQuery = rawQuery,
                         errorMessage = errorMsg
                     )
                 }
+            }
+        }
+    }
+
+    fun startVoiceListening() {
+        val vm = voiceManager ?: return
+        listeningJob?.cancel()
+        speakingJob?.cancel()
+        vm.stopSpeaking()
+
+        _uiState.update { it.copy(errorMessage = null, partialTranscript = "") }
+
+        listeningJob = viewModelScope.launch {
+            var latestTranscript = ""
+            try {
+                vm.startListeningEvents().collect { event ->
+                    val current = vm.finalTranscript.value.ifBlank { event.text }
+                    latestTranscript = current
+                    _uiState.update { it.copy(partialTranscript = vm.partialTranscript.value.ifBlank { event.text }) }
+                }
+                val finalQuery = latestTranscript.ifBlank { vm.finalTranscript.value }.trim()
+                if (finalQuery.isNotBlank()) {
+                    submitQueryInternal(finalQuery, speakResponse = true)
+                }
+            } catch (_: CancellationException) {
+                // User cancelled listening
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = e.message ?: "Offline voice recognition failed.") }
+            }
+        }
+    }
+
+    fun stopVoiceListeningAndSubmit() {
+        val vm = voiceManager ?: return
+        listeningJob?.cancel()
+        listeningJob = null
+        viewModelScope.launch {
+            val transcript = vm.stopListening()
+            if (transcript.isNotBlank()) {
+                submitQueryInternal(transcript, speakResponse = true)
+            } else {
+                _uiState.update { it.copy(partialTranscript = "") }
+            }
+        }
+    }
+
+    fun cancelVoiceSession() {
+        listeningJob?.cancel()
+        listeningJob = null
+        speakingJob?.cancel()
+        speakingJob = null
+        viewModelScope.launch {
+            voiceManager?.stopAll()
+            _uiState.update { it.copy(partialTranscript = "") }
+        }
+    }
+
+    fun speakMessage(text: String) {
+        if (text.isBlank()) return
+        speakTextInternal(text)
+    }
+
+    fun stopSpeaking() {
+        speakingJob?.cancel()
+        speakingJob = null
+        voiceManager?.stopSpeaking()
+    }
+
+    private fun speakTextInternal(text: String) {
+        val vm = voiceManager ?: return
+        speakingJob?.cancel()
+        speakingJob = viewModelScope.launch {
+            try {
+                vm.speak(text)
+            } catch (_: CancellationException) {
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = e.message ?: "Speech playback failed.") }
             }
         }
     }
@@ -201,10 +344,12 @@ class ChatViewModel(
     }
 
     fun clearError() {
+        voiceManager?.clearError()
         _uiState.update { it.copy(errorMessage = null) }
     }
 
     fun clearChat() {
+        cancelVoiceSession()
         _uiState.update { state ->
             state.copy(
                 messages = listOf(
@@ -212,25 +357,37 @@ class ChatViewModel(
                         sender = MessageSender.ASSISTANT,
                         text = "Chat history cleared. You can ask any new question."
                     )
-                )
+                ),
+                lastFailedQuery = null,
+                pendingClarificationItems = emptyList()
             )
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        listeningJob?.cancel()
+        speakingJob?.cancel()
+        viewModelScope.launch {
+            voiceManager?.stopAll()
         }
     }
 
     private fun isGreeting(query: String): Boolean {
         val clean = query.trim().lowercase(Locale.ROOT).trimEnd('.', '!', '?')
         return clean == "hello" || clean == "hi" || clean == "hey" ||
-               clean == "hello mnemo" || clean == "hi mnemo" || clean == "hey mnemo" ||
-               clean == "good morning" || clean == "good afternoon" || clean == "good evening"
+            clean == "hello mnemo" || clean == "hi mnemo" || clean == "hey mnemo" ||
+            clean == "hello loki" || clean == "hi loki" || clean == "hey loki" ||
+            clean == "good morning" || clean == "good afternoon" || clean == "good evening"
     }
 
     private fun isMemorySaveIntent(query: String): Boolean {
         val lower = query.lowercase(Locale.ROOT).trim()
         return lower.startsWith("remember:") ||
-                lower.startsWith("remember that ") ||
-                lower.startsWith("save memory:") ||
-                lower.startsWith("save:") ||
-                lower.startsWith("note:")
+            lower.startsWith("remember that ") ||
+            lower.startsWith("save memory:") ||
+            lower.startsWith("save:") ||
+            lower.startsWith("note:")
     }
 
     private fun extractMemoryContent(query: String): String {

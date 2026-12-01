@@ -1,6 +1,7 @@
 package com.mnemo.app.feature.voice.core
 
 import android.content.Context
+import com.mnemo.app.feature.voice.stt.SpeechTranscriptEvent
 import com.mnemo.app.feature.voice.stt.VoskModelLoader
 import com.mnemo.app.feature.voice.stt.VoskSpeechRecognizer
 import com.mnemo.app.feature.voice.tts.OfflineTtsManager
@@ -18,24 +19,28 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 
 /**
- * High-level coordinator for offline voice interactions (STT -> Loki AssistantEngine -> TTS).
- * Maintains [VoiceState], enforces mutual exclusion between listening and speaking,
- * and encapsulates all voice lifecycle operations within the voice feature module.
+ * High-level coordinator for voice interactions (STT -> Loki AssistantEngine -> TTS).
+ * Maintains [VoiceState] (`IDLE -> LISTENING -> PROCESSING -> THINKING -> SPEAKING -> IDLE`),
+ * enforces mutual exclusion between listening and speaking, exposes live partial/final transcripts,
+ * and handles timeouts, cancellation, and cleanup cleanly.
  */
 class VoiceManager(
     private val context: Context,
     val modelLoader: VoskModelLoader = VoskModelLoader(context),
     val recognizer: SpeechRecognizer = VoskSpeechRecognizer(context, modelLoader),
     val speaker: SpeechSpeaker = OfflineTtsManager(context),
-    private val assistantEngine: AssistantEngine? = null
+    private val assistantEngine: AssistantEngine? = null,
+    private val queryTimeoutMs: Long = DEFAULT_QUERY_TIMEOUT_MS
 ) {
     private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val coordinationMutex = Mutex()
@@ -47,7 +52,14 @@ class VoiceManager(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    private val _partialTranscript = MutableStateFlow("")
+    val partialTranscript: StateFlow<String> = _partialTranscript.asStateFlow()
+
+    private val _finalTranscript = MutableStateFlow("")
+    val finalTranscript: StateFlow<String> = _finalTranscript.asStateFlow()
+
     val modelLoadState: StateFlow<VoskModelLoader.ModelLoadState> = modelLoader.loadState
+    val extractionProgress: StateFlow<Float> = modelLoader.extractionProgress
 
     fun isModelAvailable(): Boolean = modelLoader.isModelAvailable()
 
@@ -66,18 +78,54 @@ class VoiceManager(
      * Starts voice capture via local Vosk recognizer.
      * Guarantees any active speech synthesis is stopped before microphone recording begins.
      */
-    suspend fun startListening(): Flow<String> = coordinationMutex.withLock {
+    suspend fun startListening(): Flow<String> = startListeningEvents().map { it.text }
+
+    /**
+     * Starts voice capture emitting [SpeechTranscriptEvent] with partial vs final distinction.
+     */
+    suspend fun startListeningEvents(): Flow<SpeechTranscriptEvent> = coordinationMutex.withLock {
         speaker.stop()
+        recognizer.stopListening()
 
         _errorMessage.value = null
+        _partialTranscript.value = ""
+        _finalTranscript.value = ""
         _voiceState.value = VoiceState.LISTENING
 
-        recognizer.startListening()
+        val eventFlow: Flow<SpeechTranscriptEvent> = if (recognizer is VoskSpeechRecognizer) {
+            recognizer.startListeningEvents()
+        } else {
+            recognizer.startListening().map { text ->
+                SpeechTranscriptEvent(text = text, isFinal = true)
+            }
+        }
+
+        eventFlow
             .onStart {
                 _voiceState.value = VoiceState.LISTENING
             }
-            .onEach {
+            .onEach { event ->
                 _voiceState.value = VoiceState.PROCESSING
+                if (event.isFinal) {
+                    val accumulated = buildString {
+                        if (_finalTranscript.value.isNotBlank()) {
+                            append(_finalTranscript.value)
+                            append(' ')
+                        }
+                        append(event.text)
+                    }.trim()
+                    _finalTranscript.value = accumulated
+                    _partialTranscript.value = accumulated
+                } else {
+                    val combined = buildString {
+                        if (_finalTranscript.value.isNotBlank()) {
+                            append(_finalTranscript.value)
+                            append(' ')
+                        }
+                        append(event.text)
+                    }.trim()
+                    _partialTranscript.value = combined
+                }
             }
             .catch { exception ->
                 if (exception is CancellationException) {
@@ -98,21 +146,22 @@ class VoiceManager(
     }
 
     /**
-     * Stops active microphone capture.
+     * Stops active microphone capture and returns the accumulated recognized transcript.
      */
-    suspend fun stopListening() {
-        coordinationMutex.withLock {
+    suspend fun stopListening(): String {
+        return coordinationMutex.withLock {
             recognizer.stopListening()
             if (_voiceState.value == VoiceState.LISTENING || _voiceState.value == VoiceState.PROCESSING) {
                 _voiceState.value = VoiceState.IDLE
             }
+            _finalTranscript.value.ifBlank { _partialTranscript.value }.trim()
         }
     }
 
     /**
-     * Phase 2 Pipeline: Sends recognized [query] to Loki's [AssistantEngine],
+     * Sends recognized [query] to Loki's [AssistantEngine],
      * transitions through [VoiceState.THINKING] -> [VoiceState.SPEAKING],
-     * speaks the response via offline TTS, and returns the [AssistantResult].
+     * speaks the response via the active [SpeechSpeaker], and returns the [AssistantResult].
      */
     suspend fun processVoiceQuery(
         query: String,
@@ -138,11 +187,20 @@ class VoiceManager(
         }
 
         try {
-            val result = engine.processQuery(cleanQuery)
+            val result = withTimeout(queryTimeoutMs) {
+                engine.processQuery(cleanQuery)
+            }
 
             if (speakResponse && result.message.isNotBlank()) {
                 _voiceState.value = VoiceState.SPEAKING
-                speaker.speak(result.message)
+                try {
+                    speaker.speak(result.message)
+                } catch (ttsError: CancellationException) {
+                    throw ttsError
+                } catch (ttsError: Exception) {
+                    // Preserve the AssistantResult while surfacing the TTS error cleanly
+                    _errorMessage.value = ttsError.message ?: "Speech output unavailable."
+                }
             }
 
             if (_voiceState.value == VoiceState.THINKING || _voiceState.value == VoiceState.SPEAKING) {
@@ -163,12 +221,13 @@ class VoiceManager(
     }
 
     /**
-     * Synthesizes and speaks text using strictly offline Android TextToSpeech.
+     * Synthesizes and speaks text using the configured [SpeechSpeaker].
      * Halts any active microphone recording before speech starts.
      */
     suspend fun speak(text: String) {
         coordinationMutex.withLock {
             recognizer.stopListening()
+            speaker.stop()
             _errorMessage.value = null
             _voiceState.value = VoiceState.SPEAKING
         }
@@ -233,5 +292,9 @@ class VoiceManager(
             modelLoader.release()
             managerScope.cancel()
         }
+    }
+
+    companion object {
+        const val DEFAULT_QUERY_TIMEOUT_MS = 15_000L
     }
 }

@@ -32,9 +32,12 @@ import com.mnemo.app.feature.bubble.FloatingAssistantOverlay
 import com.mnemo.app.feature.bubble.FloatingAssistantUiState
 import com.mnemo.app.feature.bubble.OverlayPermissionManager
 import com.mnemo.app.feature.bubble.OverlayViewTreeOwner
+import com.mnemo.app.feature.voice.core.VoiceState
 import com.mnemo.core.model.AssistantError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +105,8 @@ class MnemoFloatingService : Service() {
 
     private var savedBubbleX = 0
     private var savedBubbleY = 0
+    private var voiceListenJob: Job? = null
+    private var voiceSpeakJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -114,6 +119,20 @@ class MnemoFloatingService : Service() {
 
         overlayViewTreeOwner.onCreate()
         overlayViewTreeOwner.onStart()
+
+        val app = application as? MnemoApplication
+        app?.container?.voiceManager?.let { vm ->
+            serviceScope.launch {
+                vm.voiceState.collect { vs ->
+                    _uiState.update { it.copy(voiceState = vs) }
+                }
+            }
+            serviceScope.launch {
+                vm.partialTranscript.collect { partial ->
+                    _uiState.update { it.copy(partialTranscript = partial) }
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -154,6 +173,7 @@ class MnemoFloatingService : Service() {
 
     override fun onDestroy() {
         _isRunning.value = false
+        stopActiveVoiceSession()
         removeOverlayView()
         overlayViewTreeOwner.onStop()
         overlayViewTreeOwner.onDestroy()
@@ -273,7 +293,9 @@ class MnemoFloatingService : Service() {
                     onQueryChange = { newQuery ->
                         _uiState.update { it.copy(queryInput = newQuery) }
                     },
-                    onSendQuery = { query -> submitQuery(query) }
+                    onSendQuery = { query -> submitQuery(query) },
+                    onVoiceClick = { toggleFloatingVoiceInput() },
+                    onStopSpeakingClick = { stopActiveSpeaking() }
                 )
             }
         }
@@ -408,6 +430,7 @@ class MnemoFloatingService : Service() {
     private fun collapseToBubble() {
         if (!isViewAttached || overlayContainer == null) return
 
+        stopActiveVoiceSession()
         _uiState.update { it.copy(isExpanded = false) }
 
         val bubbleSize = getBubbleSizePx()
@@ -428,12 +451,95 @@ class MnemoFloatingService : Service() {
         snapToEdge()
     }
 
-    private fun submitQuery(query: String) {
+    private fun toggleFloatingVoiceInput() {
+        val app = application as? MnemoApplication ?: return
+        val vm = app.container.voiceManager
+
+        if (_uiState.value.isListening) {
+            voiceListenJob?.cancel()
+            voiceListenJob = null
+            serviceScope.launch {
+                val transcript = vm.stopListening()
+                if (transcript.isNotBlank()) {
+                    submitQuery(transcript, speakResponse = true)
+                } else {
+                    _uiState.update { it.copy(partialTranscript = "") }
+                }
+            }
+            return
+        }
+
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            _uiState.update {
+                it.copy(
+                    error = AssistantError.permissionDenied(
+                        android.Manifest.permission.RECORD_AUDIO,
+                        "Microphone permission is required for voice input. Grant it in Mnemo Settings."
+                    )
+                )
+            }
+            return
+        }
+
+        voiceSpeakJob?.cancel()
+        vm.stopSpeaking()
+        _uiState.update { it.copy(error = null, partialTranscript = "") }
+
+        voiceListenJob?.cancel()
+        voiceListenJob = serviceScope.launch {
+            var latest = ""
+            try {
+                vm.startListeningEvents().collect { event ->
+                    latest = vm.finalTranscript.value.ifBlank { event.text }
+                    _uiState.update {
+                        it.copy(partialTranscript = vm.partialTranscript.value.ifBlank { event.text })
+                    }
+                }
+                val finalQuery = latest.ifBlank { vm.finalTranscript.value }.trim()
+                if (finalQuery.isNotBlank()) {
+                    submitQuery(finalQuery, speakResponse = true)
+                }
+            } catch (_: CancellationException) {
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        error = AssistantError.executionFailed(
+                            e.message ?: "Voice recognition failed."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun stopActiveSpeaking() {
+        voiceSpeakJob?.cancel()
+        voiceSpeakJob = null
+        (application as? MnemoApplication)?.container?.voiceManager?.stopSpeaking()
+    }
+
+    private fun stopActiveVoiceSession() {
+        voiceListenJob?.cancel()
+        voiceListenJob = null
+        voiceSpeakJob?.cancel()
+        voiceSpeakJob = null
+        val vm = (application as? MnemoApplication)?.container?.voiceManager ?: return
+        kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+            try {
+                vm.stopAll()
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun submitQuery(query: String, speakResponse: Boolean = false) {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank() || _uiState.value.isLoading) return
 
         val app = application as? MnemoApplication
         val assistantEngine = app?.container?.assistantEngine
+        val voiceManager = app?.container?.voiceManager
 
         if (assistantEngine == null) {
             _uiState.update {
@@ -450,6 +556,7 @@ class MnemoFloatingService : Service() {
                     isLoading = true,
                     lastSubmittedQuery = cleanQuery,
                     queryInput = "",
+                    partialTranscript = "",
                     error = null,
                     responseMessage = null,
                     sources = emptyList(),
@@ -468,6 +575,15 @@ class MnemoFloatingService : Service() {
                         requiresConfirmation = result.requiresConfirmation,
                         error = if (!result.isSuccess) result.error else null
                     )
+                }
+                if (speakResponse && voiceManager != null && result.message.isNotBlank()) {
+                    voiceSpeakJob?.cancel()
+                    voiceSpeakJob = serviceScope.launch {
+                        try {
+                            voiceManager.speak(result.message)
+                        } catch (_: Exception) {
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 _uiState.update {

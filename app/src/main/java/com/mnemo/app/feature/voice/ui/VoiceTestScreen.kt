@@ -160,6 +160,7 @@ fun VoiceTestScreen(
                 VoiceStateBanner(
                     state = uiState.voiceState,
                     modelLoadState = uiState.modelLoadState,
+                    extractionProgress = uiState.extractionProgress,
                     statusMessage = uiState.statusMessage
                 )
             }
@@ -552,11 +553,12 @@ fun VoiceTestScreen(
 private fun VoiceStateBanner(
     state: VoiceState,
     modelLoadState: VoskModelLoader.ModelLoadState,
+    extractionProgress: Float,
     statusMessage: String?
 ) {
     val isExtracting = modelLoadState == VoskModelLoader.ModelLoadState.EXTRACTING
     val (color, label, icon) = if (isExtracting) {
-        Triple(Sky400, "LOADING MODEL — Extracting Offline Assets", Icons.Default.GraphicEq)
+        Triple(Sky400, "LOADING MODEL — ${(extractionProgress * 100).toInt()}%", Icons.Default.GraphicEq)
     } else {
         when (state) {
             VoiceState.IDLE -> Triple(Color(0xFF64748B), "IDLE — Ready", Icons.Default.CheckCircle)
@@ -611,7 +613,14 @@ private fun VoiceStateBanner(
                     }
                 }
             }
-            if (isExtracting || state == VoiceState.LISTENING || state == VoiceState.PROCESSING || state == VoiceState.THINKING || state == VoiceState.SPEAKING) {
+            if (isExtracting && extractionProgress > 0f) {
+                LinearProgressIndicator(
+                    progress = { extractionProgress },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = animatedColor,
+                    trackColor = animatedColor.copy(alpha = 0.2f)
+                )
+            } else if (isExtracting || state == VoiceState.LISTENING || state == VoiceState.PROCESSING || state == VoiceState.THINKING || state == VoiceState.SPEAKING) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
                     color = animatedColor,

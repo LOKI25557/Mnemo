@@ -9,6 +9,7 @@ import com.mnemo.app.feature.voice.stt.VoskModelLoader
 data class VoiceTestUiState(
     val voiceState: VoiceState = VoiceState.IDLE,
     val modelLoadState: VoskModelLoader.ModelLoadState = VoskModelLoader.ModelLoadState.NOT_LOADED,
+    val extractionProgress: Float = 0f,
     val recognizedText: String = "",
     val assistantResponse: String = "",
     val inputText: String = "Hello Mnemo, this is completely offline voice synthesis.",

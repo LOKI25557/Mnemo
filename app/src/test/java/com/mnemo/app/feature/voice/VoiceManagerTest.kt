@@ -261,4 +261,41 @@ class VoiceManagerTest {
         voiceManager.clearError()
         assertEquals(VoiceState.IDLE, voiceManager.voiceState.value)
     }
+
+    @Test
+    fun startListening_stopsActiveSpeakerBeforeRecording() = runTest {
+        fakeSpeaker.isSpeaking = true
+        val emitted = voiceManager.startListening().toList()
+        assertFalse(fakeSpeaker.isSpeaking)
+        assertEquals(listOf("hello", "hello world"), emitted)
+        assertEquals("hello hello world", voiceManager.finalTranscript.value)
+    }
+
+    @Test
+    fun stopListening_returnsAccumulatedTranscriptAndResetsToIdle() = runTest {
+        voiceManager.startListening().toList()
+        val transcript = voiceManager.stopListening()
+        assertEquals("hello hello world", transcript)
+        assertEquals(VoiceState.IDLE, voiceManager.voiceState.value)
+    }
+
+    @Test
+    fun processVoiceQuery_ttsFailurePreservesAssistantResultAndSurfacesError() = runTest {
+        fakeRepository.insert(
+            MemoryItem(
+                id = "mem_2",
+                sourceType = DataSourceType.MESSAGE,
+                title = "Door Code",
+                content = "Front gate code is 4321",
+                timestamp = 2000L
+            )
+        )
+        fakeSpeaker.failOnSpeak = true
+
+        val result = voiceManager.processVoiceQuery("Door Code", speakResponse = true)
+        assertTrue(result.isSuccess)
+        assertTrue(result.message.contains("4321"))
+        assertEquals("Simulated offline voice missing", voiceManager.errorMessage.value)
+        assertEquals(VoiceState.IDLE, voiceManager.voiceState.value)
+    }
 }

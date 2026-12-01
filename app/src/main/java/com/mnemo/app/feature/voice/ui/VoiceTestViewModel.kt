@@ -51,6 +51,12 @@ class VoiceTestViewModel(
         }
 
         viewModelScope.launch {
+            voiceManager.extractionProgress.collect { progress ->
+                _uiState.update { it.copy(extractionProgress = progress) }
+            }
+        }
+
+        viewModelScope.launch {
             voiceManager.errorMessage.collect { error ->
                 if (error != null) {
                     _uiState.update { it.copy(errorMessage = error) }

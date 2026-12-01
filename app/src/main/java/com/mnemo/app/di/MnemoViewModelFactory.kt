@@ -17,7 +17,8 @@ class MnemoViewModelFactory(
             modelClass.isAssignableFrom(ChatViewModel::class.java) -> {
                 ChatViewModel(
                     assistantEngine = container.assistantEngine,
-                    memoryRepository = container.memoryRepository
+                    memoryRepository = container.memoryRepository,
+                    voiceManager = container.voiceManager
                 ) as T
             }
             modelClass.isAssignableFrom(MemoriesViewModel::class.java) -> {

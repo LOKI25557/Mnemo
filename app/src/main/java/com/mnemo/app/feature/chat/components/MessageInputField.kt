@@ -1,8 +1,5 @@
 package com.mnemo.app.feature.chat.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +42,7 @@ fun MessageInputField(
     onOpenAddMemoryDialog: () -> Unit,
     isLoading: Boolean,
     modifier: Modifier = Modifier,
+    isListening: Boolean = false,
     onVoiceInputClick: () -> Unit = {}
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -63,13 +62,12 @@ fun MessageInputField(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Main text input field with embedded bookmark & mic
             OutlinedTextField(
                 value = inputText,
                 onValueChange = onInputTextChanged,
                 placeholder = {
                     Text(
-                        text = "Ask or type 'Remember: ...'",
+                        text = if (isListening) "Listening..." else "Ask Loki or type 'Remember: ...'",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
@@ -94,9 +92,9 @@ fun MessageInputField(
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Mic,
-                                contentDescription = "Voice Input",
-                                tint = MaterialTheme.colorScheme.primary,
+                                imageVector = if (isListening) Icons.Default.Stop else Icons.Default.Mic,
+                                contentDescription = if (isListening) "Stop listening" else "Voice Input",
+                                tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -125,14 +123,13 @@ fun MessageInputField(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Action button: Send or Voice button
             if (canSend) {
                 FilledIconButton(
                     onClick = {
                         onSendMessage()
                         keyboardController?.hide()
                     },
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.primary
@@ -148,16 +145,16 @@ fun MessageInputField(
             } else {
                 FilledIconButton(
                     onClick = onVoiceInputClick,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Sky400.copy(alpha = 0.15f)
+                        containerColor = if (isListening) MaterialTheme.colorScheme.error else Sky400.copy(alpha = 0.15f)
                     )
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Voice Input",
-                        tint = Sky400,
+                        imageVector = if (isListening) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = if (isListening) "Stop listening" else "Voice Input",
+                        tint = if (isListening) Color.White else Sky400,
                         modifier = Modifier.size(22.dp)
                     )
                 }
