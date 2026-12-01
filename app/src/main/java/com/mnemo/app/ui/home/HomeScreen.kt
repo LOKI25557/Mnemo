@@ -61,10 +61,13 @@ import com.mnemo.app.ui.components.ObsidianPillFilterChip
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.LavenderPastel
 import com.mnemo.app.ui.theme.LavenderSoft
+import com.mnemo.app.ui.theme.LilacCoreViolet
+import com.mnemo.app.ui.theme.LilacDeepPurple
+import com.mnemo.app.ui.theme.LilacOrchid
+import com.mnemo.app.ui.theme.LilacPinkGlow
 import com.mnemo.app.ui.theme.MnemoBlueDeep
 import com.mnemo.app.ui.theme.MnemoBluePrimary
 import com.mnemo.app.ui.theme.MnemoBorderLight
-import com.mnemo.app.ui.theme.MnemoCyanAccent
 import com.mnemo.app.ui.theme.MnemoSurfaceLight
 import com.mnemo.app.ui.theme.MnemoTextPrimaryLight
 import com.mnemo.app.ui.theme.MnemoTextSecondaryLight
@@ -389,7 +392,7 @@ fun HomeScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0xFF5271E8), Color(0xFF58C6E7))
+                                        listOf(LilacCoreViolet, LilacOrchid, LilacPinkGlow.copy(alpha = 0.85f))
                                     )
                                 )
                                 .padding(16.dp),
@@ -487,14 +490,14 @@ fun HomeScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xFFEEF2FF),
+                                color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier.size(46.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Lock,
                                         contentDescription = null,
-                                        tint = MnemoBluePrimary,
+                                        tint = LilacCoreViolet,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -516,7 +519,7 @@ fun HomeScreen(
                         }
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFFEEF2FF),
+                            color = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier.size(36.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {

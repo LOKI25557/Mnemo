@@ -1,6 +1,7 @@
 package com.mnemo.app.feature.voice.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,7 +31,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,16 +42,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mnemo.app.BuildConfig
 import com.mnemo.app.feature.voice.provider.ElevenLabsConfig
 import com.mnemo.app.feature.voice.provider.HybridSpeechRouter
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
 import com.mnemo.app.feature.voice.provider.VoiceMode
 import com.mnemo.app.ui.components.ObsidianCircleIconButton
-import com.mnemo.app.ui.theme.LavenderPastel
-import com.mnemo.app.ui.theme.ObsidianBorder
-import com.mnemo.app.ui.theme.ObsidianSurface
-import com.mnemo.app.ui.theme.VioletHero
+import com.mnemo.app.ui.theme.Emerald500
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -60,7 +59,8 @@ fun VoiceSettingsScreen(
     speechRouter: HybridSpeechRouter,
     onNavigateBack: () -> Unit
 ) {
-    val prefs by consentManager.state.collectAsState()
+    val prefs by consentManager.state.collectAsStateWithLifecycle()
+    val routeStatus by speechRouter.routeStatus.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -88,20 +88,29 @@ fun VoiceSettingsScreen(
             }
 
             item {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = "Voice &\nElevenLabs",
                         style = MaterialTheme.typography.displaySmall
                     )
                     Text(
                         text = if (BuildConfig.IS_HYBRID_FLAVOR) {
-                            "Hybrid build: Offline Vosk/TTS + Optional ElevenLabs Voice & Live Agent"
+                            "Priority: ElevenLabs first · Auto-fallback to Offline Vosk & Android TTS"
                         } else {
-                            "Offline build: Zero internet permission, strictly local Vosk + Android TTS"
+                            "Mnemo Offline APK: Strictly local Vosk + Android TTS (no Internet permission)"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = LavenderPastel
+                        color = MaterialTheme.colorScheme.primary
                     )
+                    if (BuildConfig.IS_HYBRID_FLAVOR) {
+                        Text(
+                            text = "Active Route: ${routeStatus.providerLabel} · Credentials: ${
+                                if (prefs.hasDirectApiKey || prefs.hasProxyAuthToken) "Loaded" else "Not configured"
+                            }",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Emerald500
+                        )
+                    }
                 }
             }
 
@@ -109,8 +118,8 @@ fun VoiceSettingsScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = ObsidianSurface,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -118,13 +127,20 @@ fun VoiceSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text("Voice Execution Mode", fontWeight = FontWeight.Bold)
+                        if (!BuildConfig.IS_HYBRID_FLAVOR) {
+                            Text(
+                                text = "You opened the Offline-only app ('Mnemo Offline'). Open the main 'Mnemo' app to enable ElevenLabs.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                         VoiceMode.entries.forEach { mode ->
                             val enabled = mode == VoiceMode.PRIVATE_OFFLINE || BuildConfig.IS_HYBRID_FLAVOR
                             val selected = prefs.voiceMode == mode
                             val label = when (mode) {
-                                VoiceMode.PRIVATE_OFFLINE -> "Private Offline (Vosk + Local TTS)"
-                                VoiceMode.ENHANCED_ELEVENLABS -> "Enhanced ElevenLabs Voice Output"
-                                VoiceMode.CONVERSATIONAL_AGENT -> "Live Conversational AI Agent (ask_mnemo)"
+                                VoiceMode.ENHANCED_ELEVENLABS -> "ElevenLabs Voice First (Auto Offline Fallback)"
+                                VoiceMode.CONVERSATIONAL_AGENT -> "ElevenLabs Live AI Agent (ask_mnemo)"
+                                VoiceMode.PRIVATE_OFFLINE -> "Offline Voice Assistant (Vosk + Local TTS)"
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -140,14 +156,10 @@ fun VoiceSettingsScreen(
                                     selected = selected,
                                     enabled = enabled,
                                     onClick = {
-                                        consentManager.setVoiceMode(mode)
                                         when (mode) {
-                                            VoiceMode.ENHANCED_ELEVENLABS -> consentManager.setCloudTtsConsent(true)
-                                            VoiceMode.CONVERSATIONAL_AGENT -> {
-                                                consentManager.setConvAiConsent(true)
-                                                consentManager.setCloudTtsConsent(true)
-                                            }
-                                            VoiceMode.PRIVATE_OFFLINE -> Unit
+                                            VoiceMode.PRIVATE_OFFLINE -> consentManager.switchToOfflineVoice()
+                                            VoiceMode.ENHANCED_ELEVENLABS,
+                                            VoiceMode.CONVERSATIONAL_AGENT -> consentManager.enableElevenLabsFirst(mode)
                                         }
                                     },
                                     label = { Text(if (selected) "Active" else "Enable") }
@@ -162,8 +174,8 @@ fun VoiceSettingsScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = ObsidianSurface,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -210,12 +222,24 @@ fun VoiceSettingsScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             ElevenLabsConfig.VOICE_PRESETS.forEach { preset ->
                                 FilterChip(
                                     selected = prefs.selectedVoiceId == preset.voiceId,
                                     onClick = { consentManager.setSelectedVoiceId(preset.voiceId) },
                                     label = { Text(preset.name) }
+                                )
+                            }
+                            if (prefs.selectedVoiceId.isNotBlank() &&
+                                ElevenLabsConfig.VOICE_PRESETS.none { it.voiceId == prefs.selectedVoiceId }
+                            ) {
+                                FilterChip(
+                                    selected = true,
+                                    onClick = {},
+                                    label = { Text("Custom (.env)") }
                                 )
                             }
                         }
@@ -231,7 +255,7 @@ fun VoiceSettingsScreen(
                                 }
                             },
                             shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = VioletHero, contentColor = Color.White)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White)
                         ) {
                             Text("Preview Active Voice")
                         }
@@ -244,8 +268,8 @@ fun VoiceSettingsScreen(
                 item {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = ObsidianSurface,
-                        border = BorderStroke(1.dp, ObsidianBorder),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -313,7 +337,7 @@ fun VoiceSettingsScreen(
                                             snackbarHostState.showSnackbar("Voice provider configuration encrypted & saved")
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = VioletHero, contentColor = Color.White),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White),
                                     shape = RoundedCornerShape(999.dp)
                                 ) {
                                     Text("Save Config")
@@ -361,7 +385,7 @@ private fun SettingSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VioletHero)
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MaterialTheme.colorScheme.primary)
         )
     }
 }

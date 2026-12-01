@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.app.feature.voice.core.VoiceState
+import com.mnemo.app.feature.voice.core.toUiMode
 import com.mnemo.app.feature.voice.stt.VoskModelLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -37,7 +38,24 @@ class VoiceTestViewModel(
 
         viewModelScope.launch {
             voiceManager.voiceState.collect { state ->
-                _uiState.update { it.copy(voiceState = state) }
+                _uiState.update {
+                    it.copy(
+                        voiceState = state,
+                        voiceUiMode = state.toUiMode(),
+                        voiceUiState = it.voiceUiState.copy(mode = state.toUiMode())
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            voiceManager.audioLevel.collect { level ->
+                _uiState.update {
+                    it.copy(
+                        audioLevel = level,
+                        voiceUiState = it.voiceUiState.copy(level = level)
+                    )
+                }
             }
         }
 
@@ -136,10 +154,10 @@ class VoiceTestViewModel(
             return
         }
 
-        if (!_uiState.value.isModelAvailable) {
+        if (!_uiState.value.isModelAvailable && !voiceManager.recognizer.isAvailable()) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "Vosk offline model not found. Place model in app internal storage (files/vosk-model) or bundle in assets/model-en-us.",
+                    errorMessage = "Speech engine not ready. Grant mic access or wait for offline model extraction.",
                     voiceState = VoiceState.ERROR
                 )
             }
@@ -179,10 +197,22 @@ class VoiceTestViewModel(
     }
 
     fun stopListening(submitToMnemo: Boolean = _uiState.value.isAutoAskMnemoEnabled) {
-        activeListeningJob?.cancel()
-        activeListeningJob = null
+        val job = activeListeningJob
         viewModelScope.launch {
-            voiceManager.stopListening()
+            if (job != null && job.isActive) {
+                voiceManager.requestFinishListening()
+                val completed = kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                    job.join()
+                    true
+                } ?: false
+                if (!completed) {
+                    job.cancel()
+                    voiceManager.stopListening()
+                }
+            } else {
+                voiceManager.stopListening()
+            }
+            activeListeningJob = null
             val transcript = _uiState.value.recognizedText.trim()
             if (submitToMnemo && transcript.isNotBlank()) {
                 askMnemoWithTranscript(transcript)
@@ -225,6 +255,7 @@ class VoiceTestViewModel(
                 _uiState.update {
                     it.copy(
                         assistantResponse = result.message,
+                        answerSources = result.sources.take(3).map { s -> "${s.sourceType.name}: ${s.title}" },
                         statusMessage = if (result.isSuccess) {
                             "Mnemo response completed."
                         } else {

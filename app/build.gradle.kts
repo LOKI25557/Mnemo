@@ -165,6 +165,11 @@ dependencies {
     // Security & Biometrics
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.biometric)
+    constraints {
+        implementation("androidx.fragment:fragment:1.5.4") {
+            because("Fix 16-bit requestCode crash with androidx.activity:1.9.3 ActivityResultRegistry")
+        }
+    }
 
     // Offline Voice & Speech Recognition (Vosk)
     implementation(libs.vosk.android)

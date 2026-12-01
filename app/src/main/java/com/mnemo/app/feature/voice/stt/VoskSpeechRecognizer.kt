@@ -1,15 +1,20 @@
 package com.mnemo.app.feature.voice.stt
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
+import com.mnemo.app.feature.voice.core.AudioLevelMeter
 import com.mnemo.core.model.speech.SpeechRecognizer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
@@ -17,10 +22,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -35,35 +39,28 @@ data class SpeechTranscriptEvent(
 
 /**
  * On-device offline speech-to-text implementation powered by Vosk.
- * Conforms to [SpeechRecognizer] contract in :core:model.
- * Zero network requests, 100% local audio capture and acoustic decoding.
- *
- * Includes:
- * - Single active recording session enforcement via [sessionMutex].
- * - Audio focus coordination to prevent concurrent mic/TTS contention.
- * - Configurable silence timeout and maximum session duration watchdog.
+ * Owns a single [AudioRecord] (16 kHz mono PCM16) and feeds the exact captured PCM buffer to both
+ * [Recognizer.acceptWaveForm] and [AudioLevelMeter] with zero network requests and zero disk persistence.
  */
 class VoskSpeechRecognizer(
     private val context: Context,
     private val modelLoader: VoskModelLoader = VoskModelLoader(context),
+    private val audioLevelMeter: AudioLevelMeter = AudioLevelMeter(),
     private val silenceTimeoutMs: Long = DEFAULT_SILENCE_TIMEOUT_MS,
     private val noSpeechTimeoutMs: Long = DEFAULT_NO_SPEECH_TIMEOUT_MS,
     private val maxListenDurationMs: Long = DEFAULT_MAX_LISTEN_DURATION_MS
 ) : SpeechRecognizer {
 
     private val sessionMutex = Mutex()
-    private var activeSpeechService: SpeechService? = null
+    private var activeAudioRecord: AudioRecord? = null
     private var activeRecognizer: Recognizer? = null
     private var activeFocusRequest: AudioFocusRequest? = null
 
     @Volatile
     private var isCurrentlyListening: Boolean = false
 
-    /**
-     * Checks if local on-device speech recognition is available:
-     * 1. RECORD_AUDIO permission granted.
-     * 2. Vosk model available locally on disk or in assets.
-     */
+    private val finishRequested = AtomicBoolean(false)
+
     override fun isAvailable(): Boolean {
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
@@ -73,21 +70,14 @@ class VoskSpeechRecognizer(
         return hasPermission && modelLoader.isModelAvailable()
     }
 
-    /**
-     * Starts listening to user voice input and emits recognized text segments.
-     * Guarantees a single active recording session by canceling any prior session.
-     */
     override fun startListening(): Flow<String> = startListeningEvents().map { it.text }
 
-    /**
-     * Starts listening and emits [SpeechTranscriptEvent] distinguishing partial vs final transcripts.
-     * Automatically completes after [silenceTimeoutMs] of silence following speech, or [noSpeechTimeoutMs]
-     * if no speech is detected, or [maxListenDurationMs] total capture time.
-     */
+    @SuppressLint("MissingPermission")
     fun startListeningEvents(): Flow<SpeechTranscriptEvent> = callbackFlow {
         val startTimestampMs = System.currentTimeMillis()
         val lastSpeechActivityMs = AtomicLong(startTimestampMs)
         val hasReceivedSpeech = AtomicBoolean(false)
+        finishRequested.set(false)
 
         sessionMutex.withLock {
             stopActiveSessionInternal()
@@ -105,88 +95,113 @@ class VoskSpeechRecognizer(
                 requestAudioFocus()
                 val model = modelLoader.loadModel()
                 val recognizer = Recognizer(model, VoskModelLoader.SAMPLE_RATE)
-                val speechService = SpeechService(recognizer, VoskModelLoader.SAMPLE_RATE)
+
+                val sampleRateInt = VoskModelLoader.SAMPLE_RATE.toInt()
+                val minBuf = AudioRecord.getMinBufferSize(
+                    sampleRateInt,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(4096)
+
+                val audioRecord = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    sampleRateInt,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf * 2
+                )
+                if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+                    audioRecord.release()
+                    recognizer.close()
+                    abandonAudioFocus()
+                    close(IOException("Failed to initialize microphone AudioRecord."))
+                    return@callbackFlow
+                }
 
                 activeRecognizer = recognizer
-                activeSpeechService = speechService
+                activeAudioRecord = audioRecord
                 isCurrentlyListening = true
+                audioRecord.startRecording()
 
-                val listener = object : RecognitionListener {
-                    override fun onPartialResult(hypothesis: String?) {
-                        val partialText = extractHypothesisText(hypothesis, isPartial = true)
-                        if (partialText.isNotBlank()) {
-                            hasReceivedSpeech.set(true)
-                            lastSpeechActivityMs.set(System.currentTimeMillis())
-                            trySend(SpeechTranscriptEvent(partialText, isFinal = false))
+                launch(Dispatchers.IO) {
+                    // 40 ms chunks at 16 kHz mono PCM16 (640 samples)
+                    val shortBuf = ShortArray(640)
+                    val byteBuf = ByteArray(shortBuf.size * 2)
+                    var lastPartialSent = ""
+                    var sentFinalAlready = false
+
+                    try {
+                        while (isActive && isCurrentlyListening && !finishRequested.get()) {
+                            val read = audioRecord.read(shortBuf, 0, shortBuf.size)
+                            if (read > 0) {
+                                audioLevelMeter.updateFromPcm(shortBuf, read)
+                                for (i in 0 until read) {
+                                    val s = shortBuf[i].toInt()
+                                    byteBuf[i * 2] = (s and 0xFF).toByte()
+                                    byteBuf[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+                                }
+
+                                val isSegmentEnd = recognizer.acceptWaveForm(byteBuf, read * 2)
+                                if (isSegmentEnd) {
+                                    val finalText = extractHypothesisText(recognizer.result, isPartial = false)
+                                    if (finalText.isNotBlank()) {
+                                        hasReceivedSpeech.set(true)
+                                        lastSpeechActivityMs.set(System.currentTimeMillis())
+                                        lastPartialSent = ""
+                                        sentFinalAlready = true
+                                        trySend(SpeechTranscriptEvent(finalText, isFinal = true))
+                                    }
+                                } else {
+                                    val partialText = extractHypothesisText(recognizer.partialResult, isPartial = true)
+                                    if (partialText.isNotBlank() && partialText != lastPartialSent) {
+                                        lastPartialSent = partialText
+                                        hasReceivedSpeech.set(true)
+                                        lastSpeechActivityMs.set(System.currentTimeMillis())
+                                        trySend(SpeechTranscriptEvent(partialText, isFinal = false))
+                                    }
+                                }
+                            } else if (read < 0) {
+                                break
+                            }
+
+                            val now = System.currentTimeMillis()
+                            val elapsedTotal = now - startTimestampMs
+                            val elapsedSinceSpeech = now - lastSpeechActivityMs.get()
+                            val receivedSpeech = hasReceivedSpeech.get()
+
+                            val shouldStop = finishRequested.get() ||
+                                elapsedTotal >= maxListenDurationMs ||
+                                (receivedSpeech && elapsedSinceSpeech >= silenceTimeoutMs) ||
+                                (!receivedSpeech && elapsedTotal >= noSpeechTimeoutMs)
+
+                            if (shouldStop) {
+                                break
+                            }
                         }
-                    }
 
-                    override fun onResult(hypothesis: String?) {
-                        val finalText = extractHypothesisText(hypothesis, isPartial = false)
-                        if (finalText.isNotBlank()) {
-                            hasReceivedSpeech.set(true)
-                            lastSpeechActivityMs.set(System.currentTimeMillis())
-                            trySend(SpeechTranscriptEvent(finalText, isFinal = true))
+                        // Always flush any remaining spoken phrase from Vosk before closing
+                        if (hasReceivedSpeech.get() || finishRequested.get() || !sentFinalAlready) {
+                            val tail = extractHypothesisText(
+                                runCatching { recognizer.finalResult }.getOrNull(),
+                                isPartial = false
+                            )
+                            if (tail.isNotBlank()) {
+                                trySend(SpeechTranscriptEvent(tail, isFinal = true))
+                            }
                         }
-                    }
-
-                    override fun onFinalResult(hypothesis: String?) {
-                        val finalText = extractHypothesisText(hypothesis, isPartial = false)
-                        if (finalText.isNotBlank()) {
-                            hasReceivedSpeech.set(true)
-                            lastSpeechActivityMs.set(System.currentTimeMillis())
-                            trySend(SpeechTranscriptEvent(finalText, isFinal = true))
+                    } catch (e: Exception) {
+                        if (isCurrentlyListening) {
+                            close(e)
+                            return@launch
                         }
-                    }
-
-                    override fun onError(exception: Exception?) {
-                        isCurrentlyListening = false
-                        close(exception ?: IOException("Vosk speech recognition error occurred."))
-                    }
-
-                    override fun onTimeout() {
-                        isCurrentlyListening = false
+                    } finally {
+                        audioLevelMeter.reset()
+                        stopActiveSessionInternal()
                         channel.close()
                     }
                 }
-
-                speechService.startListening(listener)
-
-                // Silence & max-duration watchdog so the microphone never stays open indefinitely
-                launch {
-                    while (isActive && isCurrentlyListening) {
-                        delay(250L)
-                        val now = System.currentTimeMillis()
-                        val elapsedTotal = now - startTimestampMs
-                        val elapsedSinceSpeech = now - lastSpeechActivityMs.get()
-                        val receivedSpeech = hasReceivedSpeech.get()
-
-                        if (elapsedTotal >= maxListenDurationMs) {
-                            val tail = extractHypothesisText(runCatching { activeRecognizer?.finalResult }.getOrNull(), isPartial = false)
-                            if (tail.isNotBlank()) {
-                                trySend(SpeechTranscriptEvent(tail, isFinal = true))
-                            }
-                            stopActiveSessionInternal()
-                            channel.close()
-                            break
-                        }
-                        if (receivedSpeech && elapsedSinceSpeech >= silenceTimeoutMs) {
-                            val tail = extractHypothesisText(runCatching { activeRecognizer?.finalResult }.getOrNull(), isPartial = false)
-                            if (tail.isNotBlank()) {
-                                trySend(SpeechTranscriptEvent(tail, isFinal = true))
-                            }
-                            stopActiveSessionInternal()
-                            channel.close()
-                            break
-                        }
-                        if (!receivedSpeech && elapsedTotal >= noSpeechTimeoutMs) {
-                            stopActiveSessionInternal()
-                            channel.close()
-                            break
-                        }
-                    }
-                }
             } catch (e: Exception) {
+                audioLevelMeter.reset()
                 stopActiveSessionInternal()
                 close(e)
                 return@callbackFlow
@@ -194,29 +209,70 @@ class VoskSpeechRecognizer(
         }
 
         awaitClose {
+            audioLevelMeter.reset()
             stopActiveSessionInternal()
         }
     }
 
+    fun requestFinishAndFlush() {
+        finishRequested.set(true)
+        isCurrentlyListening = false
+    }
+
     /**
-     * Stops active voice capture immediately.
+     * Decodes already-captured 16 kHz mono PCM16 bytes locally in memory so no audio is ever lost
+     * if a cloud STT request fails after capture finishes.
      */
+    suspend fun transcribePcm(pcmBytes: ByteArray): String = withContext(Dispatchers.IO) {
+        if (pcmBytes.size < 320 || !modelLoader.isModelAvailable()) return@withContext ""
+        val model = modelLoader.loadModel()
+        val recognizer = Recognizer(model, VoskModelLoader.SAMPLE_RATE)
+        try {
+            val out = StringBuilder()
+            val chunkSize = 3200
+            var offset = 0
+            while (offset < pcmBytes.size) {
+                val len = minOf(chunkSize, pcmBytes.size - offset)
+                val slice = pcmBytes.copyOfRange(offset, offset + len)
+                if (recognizer.acceptWaveForm(slice, len)) {
+                    val seg = extractHypothesisText(recognizer.result, isPartial = false)
+                    if (seg.isNotBlank()) {
+                        if (out.isNotEmpty()) out.append(' ')
+                        out.append(seg)
+                    }
+                }
+                offset += len
+            }
+            val tail = extractHypothesisText(recognizer.finalResult, isPartial = false)
+            if (tail.isNotBlank()) {
+                if (out.isNotEmpty()) out.append(' ')
+                out.append(tail)
+            }
+            out.toString().trim()
+        } catch (_: Exception) {
+            ""
+        } finally {
+            runCatching { recognizer.close() }
+        }
+    }
+
     override suspend fun stopListening() {
+        finishRequested.set(true)
         sessionMutex.withLock {
+            audioLevelMeter.reset()
             stopActiveSessionInternal()
         }
     }
 
-    /**
-     * Internal cleanup to release SpeechService, Recognizer, and AudioFocus resources safely.
-     */
     private fun stopActiveSessionInternal() {
         isCurrentlyListening = false
         try {
-            activeSpeechService?.stop()
-            activeSpeechService?.shutdown()
+            activeAudioRecord?.stop()
         } catch (_: Exception) {}
-        activeSpeechService = null
+        try {
+            activeAudioRecord?.release()
+        } catch (_: Exception) {}
+        activeAudioRecord = null
 
         try {
             activeRecognizer?.close()
@@ -240,7 +296,6 @@ class VoskSpeechRecognizer(
             activeFocusRequest = request
             audioManager.requestAudioFocus(request)
         } catch (_: Exception) {
-            // Safe no-op in headless/unit test contexts
         }
     }
 
@@ -256,12 +311,6 @@ class VoskSpeechRecognizer(
         }
     }
 
-    /**
-     * Extracts human-readable text from Vosk JSON response.
-     * Vosk returns:
-     * - {"text" : "hello world"} for finalized segments
-     * - {"partial" : "hello"} for streaming partial segments
-     */
     private fun extractHypothesisText(jsonString: String?, isPartial: Boolean): String {
         if (jsonString.isNullOrBlank()) return ""
         return try {
@@ -273,9 +322,6 @@ class VoskSpeechRecognizer(
         }
     }
 
-    /**
-     * Returns true if a voice session is actively recording.
-     */
     fun isListening(): Boolean = isCurrentlyListening
 
     companion object {

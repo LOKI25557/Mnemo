@@ -1,6 +1,7 @@
 package com.mnemo.app.feature.voice.provider
 
 import android.content.Context
+import com.mnemo.app.feature.voice.core.AudioLevelMeter
 import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.app.feature.voice.tts.OfflineTtsManager
 import com.mnemo.core.model.speech.SpeechRecognizer
@@ -25,6 +26,7 @@ interface VoiceProviderFactory {
         privacyGateway: VoicePrivacyGateway,
         offlineTtsManager: OfflineTtsManager,
         assistantEngine: AssistantEngine,
+        audioLevelMeter: AudioLevelMeter = AudioLevelMeter(),
         voiceManagerProvider: () -> VoiceManager
     ): FlavorVoiceDependencies
 }

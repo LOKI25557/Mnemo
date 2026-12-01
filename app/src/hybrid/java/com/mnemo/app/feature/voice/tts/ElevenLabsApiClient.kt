@@ -43,70 +43,113 @@ class ElevenLabsApiClient(
             )
         }
 
-        val endpointUrl = if (useProxy) {
-            "$proxyUrl/v1/tts"
-        } else {
-            "${ElevenLabsConfig.DIRECT_API_BASE_URL}/v1/text-to-speech/$voiceId?output_format=${ElevenLabsConfig.DEFAULT_OUTPUT_FORMAT}&optimize_streaming_latency=3"
-        }
-
         val payload = JSONObject().apply {
             put("text", cleanText)
             put("model_id", modelId)
-            if (useProxy) {
-                put("voice_id", voiceId)
-                put("output_format", ElevenLabsConfig.DEFAULT_OUTPUT_FORMAT)
-                put("speed", speed.toDouble())
-            } else {
-                put(
-                    "voice_settings",
-                    JSONObject().apply {
-                        put("stability", 0.5)
-                        put("similarity_boost", 0.75)
-                        put("speed", speed.toDouble())
-                    }
+            put("voice_id", voiceId)
+            put("output_format", ElevenLabsConfig.DEFAULT_OUTPUT_FORMAT)
+            put("speed", speed.toDouble())
+        }
+
+        if (useProxy) {
+            try {
+                return@withContext executeBytesPost(
+                    endpointUrl = "$proxyUrl/v1/tts",
+                    jsonBody = payload.toString(),
+                    authHeaderName = "Authorization",
+                    authHeaderValue = "Bearer $proxyToken"
                 )
+            } catch (proxyErr: Exception) {
+                if (directKey.isBlank()) throw proxyErr
             }
         }
 
+        val directPayload = JSONObject().apply {
+            put("text", cleanText)
+            put("model_id", modelId)
+            put(
+                "voice_settings",
+                JSONObject().apply {
+                    put("stability", 0.5)
+                    put("similarity_boost", 0.75)
+                    put("speed", speed.toDouble())
+                }
+            )
+        }
+
         executeBytesPost(
-            endpointUrl = endpointUrl,
-            jsonBody = payload.toString(),
-            authHeaderName = if (useProxy) "Authorization" else "xi-api-key",
-            authHeaderValue = if (useProxy) "Bearer $proxyToken" else directKey
+            endpointUrl = "${ElevenLabsConfig.DIRECT_API_BASE_URL}/v1/text-to-speech/$voiceId?output_format=${ElevenLabsConfig.DEFAULT_OUTPUT_FORMAT}&optimize_streaming_latency=3",
+            jsonBody = directPayload.toString(),
+            authHeaderName = "xi-api-key",
+            authHeaderValue = directKey
         )
     }
 
     /**
-     * Fetches a short-lived WebRTC conversation token from Mnemo's authenticated backend proxy
-     * for private ElevenLabs Conversational Agents.
+     * Fetches a short-lived WebRTC conversation token from Mnemo's authenticated backend proxy,
+     * falling back cleanly to ElevenLabs' direct conversation-token endpoint using [directKey].
      */
     suspend fun fetchConversationToken(agentId: String): String = withContext(Dispatchers.IO) {
         val prefs = consentManager.state.value
         val proxyUrl = prefs.proxyBaseUrl.trim().trimEnd('/')
         val proxyToken = consentManager.getProxyAuthToken()
+        val directKey = consentManager.getDirectApiKey()
 
-        if (proxyUrl.isBlank() || proxyToken.isBlank()) {
+        if (proxyUrl.isNotBlank() && proxyToken.isNotBlank()) {
+            try {
+                val payload = JSONObject().apply {
+                    put("agent_id", agentId)
+                }
+                val bytes = executeBytesPost(
+                    endpointUrl = "$proxyUrl/v1/convai/conversation-token",
+                    jsonBody = payload.toString(),
+                    authHeaderName = "Authorization",
+                    authHeaderValue = "Bearer $proxyToken",
+                    acceptHeader = "application/json"
+                )
+                val token = JSONObject(bytes.toString(Charsets.UTF_8)).optString("token", "").trim()
+                if (token.isNotBlank()) return@withContext token
+            } catch (proxyErr: Exception) {
+                if (directKey.isBlank()) throw proxyErr
+            }
+        }
+
+        if (directKey.isBlank()) {
             throw ElevenLabsError.InvalidCredentials(
-                "Private agent token requires configured backend proxy URL and Bearer token."
+                "Private agent token requires either a running FastAPI proxy or an ElevenLabs API key."
             )
         }
 
-        val payload = JSONObject().apply {
-            put("agent_id", agentId)
+        val encodedId = java.net.URLEncoder.encode(agentId, "UTF-8")
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("${ElevenLabsConfig.DIRECT_API_BASE_URL}/v1/convai/conversation/token?agent_id=$encodedId").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = ElevenLabsConfig.CONNECT_TIMEOUT_MS
+                readTimeout = ElevenLabsConfig.READ_TIMEOUT_MS
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("xi-api-key", directKey)
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val token = JSONObject(body).optString("token", "").trim()
+                if (token.isNotBlank()) return@withContext token
+                throw ElevenLabsError.HttpFailure(502, "ElevenLabs response missing conversation token.")
+            }
+            throw when (code) {
+                401, 403 -> ElevenLabsError.InvalidCredentials("ElevenLabs token rejected (HTTP $code).")
+                else -> ElevenLabsError.HttpFailure(code, "ElevenLabs token request failed (HTTP $code).")
+            }
+        } catch (e: ElevenLabsError) {
+            throw e
+        } catch (e: SocketTimeoutException) {
+            throw ElevenLabsError.Timeout("Timed out requesting ElevenLabs token.")
+        } catch (e: IOException) {
+            throw ElevenLabsError.NetworkUnavailable("Network unavailable: ${e.message}")
+        } finally {
+            conn?.disconnect()
         }
-        val bytes = executeBytesPost(
-            endpointUrl = "$proxyUrl/v1/convai/conversation-token",
-            jsonBody = payload.toString(),
-            authHeaderName = "Authorization",
-            authHeaderValue = "Bearer $proxyToken",
-            acceptHeader = "application/json"
-        )
-        val json = JSONObject(bytes.toString(Charsets.UTF_8))
-        val token = json.optString("token", "").trim()
-        if (token.isBlank()) {
-            throw ElevenLabsError.HttpFailure(502, "Proxy response missing conversation token.")
-        }
-        token
     }
 
     suspend fun transcribeSpeechWav(
@@ -126,12 +169,39 @@ class ElevenLabsApiClient(
             )
         }
 
-        val endpointUrl = if (useProxy) {
-            "$proxyUrl/v1/stt"
-        } else {
-            "${ElevenLabsConfig.DIRECT_API_BASE_URL}/v1/speech-to-text"
+        if (useProxy) {
+            try {
+                return@withContext executeSttMultipartPost(
+                    endpointUrl = "$proxyUrl/v1/stt",
+                    authHeaderName = "Authorization",
+                    authHeaderValue = "Bearer $proxyToken",
+                    wavBytes = wavBytes,
+                    languageCode = languageCode,
+                    modelId = modelId
+                )
+            } catch (proxyErr: Exception) {
+                if (directKey.isBlank()) throw proxyErr
+            }
         }
 
+        executeSttMultipartPost(
+            endpointUrl = "${ElevenLabsConfig.DIRECT_API_BASE_URL}/v1/speech-to-text",
+            authHeaderName = "xi-api-key",
+            authHeaderValue = directKey,
+            wavBytes = wavBytes,
+            languageCode = languageCode,
+            modelId = modelId
+        )
+    }
+
+    private fun executeSttMultipartPost(
+        endpointUrl: String,
+        authHeaderName: String,
+        authHeaderValue: String,
+        wavBytes: ByteArray,
+        languageCode: String,
+        modelId: String
+    ): String {
         val boundary = "----MnemoSttBoundary${System.currentTimeMillis()}"
         var connection: HttpURLConnection? = null
         try {
@@ -142,10 +212,7 @@ class ElevenLabsApiClient(
                 doOutput = true
                 setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty(
-                    if (useProxy) "Authorization" else "xi-api-key",
-                    if (useProxy) "Bearer $proxyToken" else directKey
-                )
+                setRequestProperty(authHeaderName, authHeaderValue)
             }
 
             connection.outputStream.use { out ->
@@ -167,7 +234,7 @@ class ElevenLabsApiClient(
             val code = connection.responseCode
             if (code in 200..299) {
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
-                return@withContext JSONObject(body).optString("text", "").trim()
+                return JSONObject(body).optString("text", "").trim()
             }
             throw when (code) {
                 401, 403 -> ElevenLabsError.InvalidCredentials("ElevenLabs STT auth rejected (HTTP $code).")

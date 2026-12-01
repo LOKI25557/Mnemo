@@ -383,12 +383,17 @@ class ChatViewModel(
     }
 
     fun enableAndStartConversationalAgent(textOnly: Boolean = false) {
-        voiceConsentManager?.apply {
-            setConvAiConsent(true)
-            setCloudTtsConsent(true)
-            setVoiceMode(VoiceMode.CONVERSATIONAL_AGENT)
-        }
+        voiceConsentManager?.enableElevenLabsFirst(VoiceMode.CONVERSATIONAL_AGENT)
         startConversationalAgent(textOnly = textOnly)
+    }
+
+    fun switchVoiceMode(mode: VoiceMode) {
+        if (mode == VoiceMode.PRIVATE_OFFLINE) {
+            voiceConsentManager?.switchToOfflineVoice()
+            stopConversationalAgent()
+        } else {
+            voiceConsentManager?.enableElevenLabsFirst(mode)
+        }
     }
 
     fun startConversationalAgent(textOnly: Boolean = false) {
@@ -427,9 +432,21 @@ class ChatViewModel(
 
     fun stopVoiceListeningAndSubmit() {
         val vm = voiceManager ?: return
-        listeningJob?.cancel()
-        listeningJob = null
+        val job = listeningJob
         viewModelScope.launch {
+            if (job != null && job.isActive) {
+                vm.requestFinishListening()
+                val completed = kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                    job.join()
+                    true
+                } ?: false
+                if (completed) {
+                    listeningJob = null
+                    return@launch
+                }
+                job.cancel()
+            }
+            listeningJob = null
             val transcript = vm.stopListening()
             if (transcript.isNotBlank()) {
                 submitQueryInternal(transcript, speakResponse = true)

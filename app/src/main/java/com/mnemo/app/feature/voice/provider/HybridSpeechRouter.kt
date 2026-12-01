@@ -35,12 +35,20 @@ class HybridSpeechRouter(
     private val _routeStatus = MutableStateFlow(ActiveSpeechRouteStatus())
     val routeStatus: StateFlow<ActiveSpeechRouteStatus> = _routeStatus.asStateFlow()
 
+    @Volatile
+    private var rejectedTtsCredSignature: String? = null
+
+    private fun currentCredSignature(): String =
+        "${consentManager.getDirectApiKey().hashCode()}:${consentManager.state.value.proxyBaseUrl}"
+
     override fun isAvailable(): Boolean {
         return offlineSpeaker.isAvailable() || (isHybridFlavor && cloudSpeaker?.isAvailable() == true)
     }
 
     override suspend fun speak(text: String) {
         val prefs = consentManager.state.value
+        val sig = currentCredSignature()
+        val keyRejectedForTts = rejectedTtsCredSignature != null && rejectedTtsCredSignature == sig
         val decision = privacyGateway.evaluateForCloudTts(
             text = text,
             preferences = prefs,
@@ -48,7 +56,7 @@ class HybridSpeechRouter(
             isHybridFlavor = isHybridFlavor
         )
 
-        if (cloudSpeaker != null && decision is PrivacyDecision.Allowed && cloudSpeaker.isAvailable()) {
+        if (!keyRejectedForTts && cloudSpeaker != null && decision is PrivacyDecision.Allowed && cloudSpeaker.isAvailable()) {
             try {
                 _routeStatus.value = ActiveSpeechRouteStatus(
                     isCloudActive = true,
@@ -60,6 +68,15 @@ class HybridSpeechRouter(
                 return
             } catch (ce: CancellationException) {
                 throw ce
+            } catch (e: ElevenLabsError.InvalidCredentials) {
+                rejectedTtsCredSignature = sig
+                consentManager.recordCloudActivity("TTS", "KEY_SCOPE_FALLBACK", decision.sanitizedText.length)
+                if (!prefs.autoFallbackToOffline) throw e
+                _routeStatus.value = ActiveSpeechRouteStatus(
+                    isCloudActive = false,
+                    providerLabel = "Offline Android TTS (Fallback)",
+                    fallbackReason = "API key lacks text_to_speech scope — using Offline TTS."
+                )
             } catch (e: Exception) {
                 consentManager.recordCloudActivity("TTS", "ERROR_FALLBACK", decision.sanitizedText.length)
                 if (!prefs.autoFallbackToOffline) {

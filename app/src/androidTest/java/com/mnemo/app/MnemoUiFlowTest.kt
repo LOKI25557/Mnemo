@@ -3,6 +3,7 @@ package com.mnemo.app
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -19,16 +20,27 @@ class MnemoUiFlowTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    private fun pumpFramesUntil(timeoutMs: Long = 10_000L, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            composeRule.mainClock.advanceTimeBy(64L)
+            if (condition()) return
+            Thread.sleep(32L)
+        }
+        composeRule.mainClock.advanceTimeBy(64L)
+    }
+
     private fun waitForText(text: String, timeoutMs: Long = 10_000L) {
-        composeRule.waitUntil(timeoutMillis = timeoutMs) {
+        pumpFramesUntil(timeoutMs) {
             composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText(text).assertIsDisplayed()
+        composeRule.onAllNodesWithText(text).onFirst().assertIsDisplayed()
     }
 
     @Test
     fun onboardingAndMainNavigationFlowWorksSmoothly() {
-        composeRule.waitUntil(timeoutMillis = 10_000L) {
+        composeRule.mainClock.autoAdvance = false
+        pumpFramesUntil(10_000L) {
             composeRule.onAllNodesWithText("Continue Private & Offline").fetchSemanticsNodes().isNotEmpty() ||
                 composeRule.onAllNodesWithText("Your Personal\nMemory").fetchSemanticsNodes().isNotEmpty()
         }
@@ -37,6 +49,7 @@ class MnemoUiFlowTest {
             composeRule.onNodeWithText("Continue Private & Offline")
                 .performScrollTo()
                 .performClick()
+            composeRule.mainClock.advanceTimeBy(120L)
         }
 
         // Verify Home dashboard hero title & bottom tabs
@@ -58,7 +71,7 @@ class MnemoUiFlowTest {
         // Navigate to Settings -> Privacy, Vault & Retention -> Diagnostics
         composeRule.onNodeWithText("Settings").performClick()
         waitForText("Control\nCenter")
-        composeRule.onNodeWithText("Privacy, Vault & Retention").performScrollTo().performClick()
+        composeRule.onNodeWithText("Privacy, Vault & Retention").performClick()
         waitForText("Privacy &\nEncryption")
         composeRule.onNodeWithText("Run System & Hardware Diagnostics").performClick()
         waitForText("System Diagnostics & Health")

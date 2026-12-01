@@ -72,11 +72,35 @@ class VoiceConsentManager(
         val p = prefs ?: return VoicePreferencesState()
         val isHybrid = BuildConfig.IS_HYBRID_FLAVOR
         val defaultMode = if (isHybrid) VoiceMode.ENHANCED_ELEVENLABS else VoiceMode.PRIVATE_OFFLINE
+        val hasBuiltInElevenLabs = isHybrid && (
+            BuildConfig.ELEVENLABS_API_KEY.isNotBlank() ||
+                BuildConfig.ELEVENLABS_PROXY_URL.isNotBlank()
+            )
+        val shouldApplyHybridUpgrade = hasBuiltInElevenLabs &&
+            !p.getBoolean(KEY_HYBRID_AUTO_MIGRATED_V2, false)
+
+        if (shouldApplyHybridUpgrade) {
+            p.edit()
+                .putString(KEY_VOICE_MODE, VoiceMode.ENHANCED_ELEVENLABS.name)
+                .putBoolean(KEY_CLOUD_TTS_CONSENT, true)
+                .putBoolean(KEY_CLOUD_STT_CONSENT, true)
+                .putBoolean(KEY_CONV_AI_CONSENT, true)
+                .putBoolean(KEY_AUTO_FALLBACK, true)
+                .putBoolean(KEY_AUTO_SPEAK, true)
+                .putBoolean(KEY_USE_PRIVATE_TOKEN, false)
+                .putBoolean(KEY_HYBRID_AUTO_MIGRATED_V2, true)
+                .apply()
+        }
+
         val modeName = p.getString(KEY_VOICE_MODE, defaultMode.name)
-        val mode = try {
-            VoiceMode.valueOf(modeName ?: defaultMode.name)
-        } catch (_: Exception) {
-            defaultMode
+        val mode = if (!isHybrid) {
+            VoiceMode.PRIVATE_OFFLINE
+        } else {
+            try {
+                VoiceMode.valueOf(modeName ?: defaultMode.name)
+            } catch (_: Exception) {
+                defaultMode
+            }
         }
         val storedProxyUrl = (p.getString(KEY_PROXY_BASE_URL, "") ?: "").trim()
         val effectiveProxyUrl = storedProxyUrl.ifBlank {
@@ -103,20 +127,42 @@ class VoiceConsentManager(
 
         return VoicePreferencesState(
             voiceMode = mode,
-            hasCloudTtsConsent = p.getBoolean(KEY_CLOUD_TTS_CONSENT, isHybrid),
-            hasCloudSttConsent = p.getBoolean(KEY_CLOUD_STT_CONSENT, isHybrid),
-            hasConvAiConsent = p.getBoolean(KEY_CONV_AI_CONSENT, isHybrid),
+            hasCloudTtsConsent = isHybrid && p.getBoolean(KEY_CLOUD_TTS_CONSENT, true),
+            hasCloudSttConsent = isHybrid && p.getBoolean(KEY_CLOUD_STT_CONSENT, true),
+            hasConvAiConsent = isHybrid && p.getBoolean(KEY_CONV_AI_CONSENT, true),
             allowSensitiveCloudSpeech = p.getBoolean(KEY_ALLOW_SENSITIVE, false),
             autoFallbackToOffline = p.getBoolean(KEY_AUTO_FALLBACK, true),
             autoSpeakResponses = p.getBoolean(KEY_AUTO_SPEAK, true),
             selectedVoiceId = effectiveVoice,
             speechSpeed = p.getFloat(KEY_SPEECH_SPEED, 1.0f).coerceIn(0.7f, 1.2f),
             agentId = effectiveAgent,
-            usePrivateAgentToken = p.getBoolean(KEY_USE_PRIVATE_TOKEN, effectiveProxyToken.isNotBlank()),
+            usePrivateAgentToken = p.getBoolean(KEY_USE_PRIVATE_TOKEN, false),
             proxyBaseUrl = effectiveProxyUrl,
             hasProxyAuthToken = effectiveProxyToken.isNotBlank(),
             hasDirectApiKey = effectiveDirectKey.isNotBlank()
         )
+    }
+
+    fun enableElevenLabsFirst(mode: VoiceMode = VoiceMode.ENHANCED_ELEVENLABS) {
+        val targetMode = if (mode == VoiceMode.PRIVATE_OFFLINE) VoiceMode.ENHANCED_ELEVENLABS else mode
+        prefs?.edit()
+            ?.putString(KEY_VOICE_MODE, targetMode.name)
+            ?.putBoolean(KEY_CLOUD_TTS_CONSENT, true)
+            ?.putBoolean(KEY_CLOUD_STT_CONSENT, true)
+            ?.putBoolean(KEY_CONV_AI_CONSENT, true)
+            ?.apply()
+        _state.update {
+            it.copy(
+                voiceMode = targetMode,
+                hasCloudTtsConsent = true,
+                hasCloudSttConsent = true,
+                hasConvAiConsent = true
+            )
+        }
+    }
+
+    fun switchToOfflineVoice() {
+        setVoiceMode(VoiceMode.PRIVATE_OFFLINE)
     }
 
     fun setVoiceMode(mode: VoiceMode) {
@@ -251,6 +297,7 @@ class VoiceConsentManager(
         private const val KEY_PROXY_BASE_URL = "proxy_base_url"
         private const val KEY_PROXY_TOKEN = "proxy_bearer_token"
         private const val KEY_DIRECT_API_KEY = "direct_api_key"
+        private const val KEY_HYBRID_AUTO_MIGRATED_V2 = "hybrid_auto_migrated_v2"
 
         private fun createEncryptedPrefs(context: Context): SharedPreferences? {
             return try {

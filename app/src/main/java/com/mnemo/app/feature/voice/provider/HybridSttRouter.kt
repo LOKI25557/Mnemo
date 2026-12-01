@@ -51,6 +51,17 @@ class HybridSttRouter(
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Exception) {
+                    // Recover captured PCM immediately via offline Vosk before starting a new stream
+                    val pcmMethod = cloudRecognizer.javaClass.methods.firstOrNull { it.name == "consumeLastCapturedPcm" }
+                    val capturedPcm = runCatching { pcmMethod?.invoke(cloudRecognizer) as? ByteArray }.getOrNull()
+                    if (capturedPcm != null && offlineRecognizer is VoskSpeechRecognizer) {
+                        val recovered = runCatching { offlineRecognizer.transcribePcm(capturedPcm) }.getOrDefault("")
+                        if (recovered.isNotBlank()) {
+                            emitted = true
+                            emit(SpeechTranscriptEvent(text = recovered, isFinal = true))
+                            return@flow
+                        }
+                    }
                     if (!emitted) {
                         emitAll(offlineEventsFlow())
                     }
@@ -61,6 +72,15 @@ class HybridSttRouter(
     }
 
     override fun startListening(): Flow<String> = startListeningEvents().map { it.text }
+
+    fun requestFinishAndFlush() {
+        runCatching {
+            cloudRecognizer?.javaClass?.methods?.firstOrNull { it.name == "requestFinishAndFlush" }?.invoke(cloudRecognizer)
+        }
+        if (offlineRecognizer is VoskSpeechRecognizer) {
+            offlineRecognizer.requestFinishAndFlush()
+        }
+    }
 
     override suspend fun stopListening() {
         try {

@@ -465,9 +465,21 @@ class MnemoFloatingService : Service() {
         val vm = app.container.voiceManager
 
         if (_uiState.value.isListening) {
-            voiceListenJob?.cancel()
-            voiceListenJob = null
+            val job = voiceListenJob
             serviceScope.launch {
+                if (job != null && job.isActive) {
+                    vm.requestFinishListening()
+                    val finished = kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                        job.join()
+                        true
+                    } ?: false
+                    if (finished) {
+                        voiceListenJob = null
+                        return@launch
+                    }
+                    job.cancel()
+                }
+                voiceListenJob = null
                 val transcript = vm.stopListening()
                 if (transcript.isNotBlank()) {
                     submitQuery(transcript, speakResponse = true)

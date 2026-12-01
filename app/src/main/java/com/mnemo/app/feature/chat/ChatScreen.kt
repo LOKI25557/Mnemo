@@ -80,9 +80,13 @@ import com.mnemo.app.feature.chat.components.MessageBubble
 import com.mnemo.app.feature.chat.components.MessageInputField
 import com.mnemo.app.feature.memory.AddMemoryDialog
 import com.mnemo.app.feature.voice.core.VoiceState
+import com.mnemo.app.feature.voice.core.VoiceUiMode
+import com.mnemo.app.feature.voice.core.toUiMode
 import com.mnemo.app.feature.voice.provider.ConversationalAgentMode
 import com.mnemo.app.feature.voice.provider.ConversationalConnectionState
-import com.mnemo.app.ui.components.MnemoReactiveWaveform
+import com.mnemo.app.feature.voice.provider.VoiceMode
+import com.mnemo.app.ui.components.MnemoCompanionOrb
+import com.mnemo.app.ui.components.RibbonWave
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.Indigo500
 import com.mnemo.app.ui.theme.Sky400
@@ -110,7 +114,8 @@ fun ChatScreen(
     onEnableAndStartConversationalAgent: () -> Unit = {},
     onStopConversationalAgent: () -> Unit = {},
     onToggleConversationalMute: () -> Unit = {},
-    onClearConversationalError: () -> Unit = {}
+    onClearConversationalError: () -> Unit = {},
+    onSwitchVoiceMode: (VoiceMode) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -190,20 +195,11 @@ fun ChatScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Sky400.copy(alpha = 0.15f),
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Assistant,
-                                    contentDescription = null,
-                                    tint = Sky400,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
+                        MnemoCompanionOrb(
+                            mode = if (uiState.isLoading) VoiceUiMode.THINKING else uiState.voiceState.toUiMode(),
+                            level = uiState.audioLevel,
+                            size = 38.dp
+                        )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
@@ -230,6 +226,21 @@ fun ChatScreen(
                                     maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
+                                if (convState.isSupportedInFlavor) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    val switchingToOffline = uiState.voiceMode != VoiceMode.PRIVATE_OFFLINE
+                                    Text(
+                                        text = if (switchingToOffline) "· Offline" else "· ElevenLabs",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable {
+                                            onSwitchVoiceMode(
+                                                if (switchingToOffline) VoiceMode.PRIVATE_OFFLINE else VoiceMode.ENHANCED_ELEVENLABS
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -318,9 +329,21 @@ fun ChatScreen(
         },
         bottomBar = {
             Column(modifier = Modifier.imePadding()) {
-                AnimatedVisibility(visible = isListening || uiState.partialTranscript.isNotBlank()) {
+                AnimatedVisibility(visible = isListening || uiState.isLoading || isSpeaking || uiState.partialTranscript.isNotBlank()) {
+                    val activeWaveMode = when {
+                        uiState.isLoading -> VoiceUiMode.THINKING
+                        isSpeaking -> VoiceUiMode.SPEAKING
+                        else -> uiState.voiceState.toUiMode()
+                    }
+                    val statusLabel = when {
+                        uiState.partialTranscript.isNotBlank() -> uiState.partialTranscript
+                        isListening -> "Listening"
+                        uiState.isLoading -> "Searching your memory"
+                        isSpeaking -> "Speaking"
+                        else -> ""
+                    }
                     Surface(
-                        color = Indigo500.copy(alpha = 0.12f),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -333,26 +356,29 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = Icons.Default.GraphicEq,
                                         contentDescription = null,
-                                        tint = Sky400,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = uiState.partialTranscript.ifBlank { "Listening offline via Vosk..." },
+                                        text = statusLabel,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                TextButton(onClick = onStopVoiceListening) {
-                                    Text("Send")
+                                if (isListening) {
+                                    TextButton(onClick = onStopVoiceListening) {
+                                        Text("Send")
+                                    }
                                 }
                             }
                             Spacer(modifier = Modifier.height(6.dp))
-                            MnemoReactiveWaveform(
-                                voiceState = uiState.voiceState,
-                                amplitude = uiState.audioLevel,
-                                height = 40.dp,
-                                modifier = Modifier.fillMaxWidth()
+                            RibbonWave(
+                                level = uiState.audioLevel,
+                                mode = activeWaveMode,
+                                modifier = Modifier.height(78.dp),
+                                lineCount = 14,
+                                strokeWidth = 1.4.dp
                             )
                         }
                     }

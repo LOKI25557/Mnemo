@@ -8,18 +8,17 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
+import com.mnemo.app.feature.voice.core.AudioLevelMeter
+import com.mnemo.app.feature.voice.provider.ElevenLabsError
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
 import com.mnemo.app.feature.voice.tts.ElevenLabsApiClient
 import com.mnemo.core.model.speech.SpeechRecognizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import java.io.ByteArrayOutputStream
-import kotlin.math.sqrt
 
 /**
  * Optional opt-in cloud Speech-to-Text backed by ElevenLabs Scribe API.
@@ -29,16 +28,39 @@ import kotlin.math.sqrt
 class ElevenLabsSttManager(
     private val context: Context,
     private val apiClient: ElevenLabsApiClient,
-    private val consentManager: VoiceConsentManager
+    private val consentManager: VoiceConsentManager,
+    private val audioLevelMeter: AudioLevelMeter = AudioLevelMeter()
 ) : SpeechRecognizer {
 
-    private val _audioLevel = MutableStateFlow(0f)
-    val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+    val audioLevel: StateFlow<Float> = audioLevelMeter.level
 
     @Volatile
     private var stopRequested = false
 
+    @Volatile
+    private var lastCapturedPcm: ByteArray? = null
+
+    @Volatile
+    private var rejectedCredentialSignature: String? = null
+
+    private fun currentCredentialSignature(): String =
+        "${consentManager.getDirectApiKey().hashCode()}:${consentManager.state.value.proxyBaseUrl}"
+
+    fun isCloudPermissionDenied(): Boolean =
+        rejectedCredentialSignature != null && rejectedCredentialSignature == currentCredentialSignature()
+
+    fun consumeLastCapturedPcm(): ByteArray? {
+        val bytes = lastCapturedPcm
+        lastCapturedPcm = null
+        return bytes
+    }
+
+    fun requestFinishAndFlush() {
+        stopRequested = true
+    }
+
     override fun isAvailable(): Boolean {
+        if (isCloudPermissionDenied()) return false
         val hasMic = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
@@ -49,9 +71,10 @@ class ElevenLabsSttManager(
     @SuppressLint("MissingPermission")
     override fun startListening(): Flow<String> = flow {
         if (!isAvailable()) {
-            throw SecurityException("Microphone permission or ElevenLabs credentials missing for Cloud STT.")
+            throw SecurityException("Microphone permission or ElevenLabs STT credentials unavailable.")
         }
         stopRequested = false
+        lastCapturedPcm = null
         val sampleRate = 16_000
         val minBuf = AudioRecord.getMinBufferSize(
             sampleRate,
@@ -60,7 +83,7 @@ class ElevenLabsSttManager(
         ).coerceAtLeast(4096)
 
         val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
@@ -72,7 +95,8 @@ class ElevenLabsSttManager(
         }
 
         val pcmOut = ByteArrayOutputStream()
-        val shortBuf = ShortArray(1024)
+        // 40 ms chunks at 16 kHz mono PCM16
+        val shortBuf = ShortArray(640)
         val startMs = System.currentTimeMillis()
         var lastVoiceMs = startMs
         var heardVoice = false
@@ -82,19 +106,16 @@ class ElevenLabsSttManager(
             while (!stopRequested) {
                 val read = recorder.read(shortBuf, 0, shortBuf.size)
                 if (read > 0) {
-                    var sumSq = 0.0
                     for (i in 0 until read) {
                         val s = shortBuf[i].toInt()
                         pcmOut.write(s and 0xFF)
                         pcmOut.write((s shr 8) and 0xFF)
-                        sumSq += (s * s).toDouble()
                     }
-                    val rms = sqrt(sumSq / read) / 32768.0
-                    val normalized = (rms * 5.0).toFloat().coerceIn(0f, 1f)
-                    _audioLevel.value = normalized
+                    audioLevelMeter.updateFromPcm(shortBuf, read)
+                    val normalized = audioLevelMeter.level.value
 
                     val now = System.currentTimeMillis()
-                    if (normalized > 0.05f) {
+                    if (normalized > 0.04f) {
                         heardVoice = true
                         lastVoiceMs = now
                     }
@@ -104,7 +125,7 @@ class ElevenLabsSttManager(
                 }
             }
         } finally {
-            _audioLevel.value = 0f
+            audioLevelMeter.reset()
             try {
                 recorder.stop()
             } catch (_: Exception) {}
@@ -112,19 +133,26 @@ class ElevenLabsSttManager(
         }
 
         val pcmBytes = pcmOut.toByteArray()
-        if (pcmBytes.size >= 8_000) {
+        if (pcmBytes.size >= 6_000) {
+            lastCapturedPcm = pcmBytes
             val wavBytes = wrapPcmAsWav(pcmBytes, sampleRate)
-            val transcript = apiClient.transcribeSpeechWav(wavBytes)
-            if (transcript.isNotBlank()) {
-                consentManager.recordCloudActivity("STT", "SUCCESS", transcript.length)
-                emit(transcript)
+            try {
+                val transcript = apiClient.transcribeSpeechWav(wavBytes)
+                lastCapturedPcm = null
+                if (transcript.isNotBlank()) {
+                    consentManager.recordCloudActivity("STT", "SUCCESS", transcript.length)
+                    emit(transcript)
+                }
+            } catch (err: ElevenLabsError.InvalidCredentials) {
+                rejectedCredentialSignature = currentCredentialSignature()
+                throw err
             }
         }
     }.flowOn(Dispatchers.IO)
 
     override suspend fun stopListening() {
         stopRequested = true
-        _audioLevel.value = 0f
+        audioLevelMeter.reset()
     }
 
     private fun wrapPcmAsWav(pcm: ByteArray, sampleRate: Int): ByteArray {

@@ -131,7 +131,7 @@ class ElevenLabsConversationManager(
             try {
                 val agentId = prefs.agentId.ifBlank { ElevenLabsConfig.DEFAULT_AGENT_ID }
                 val conversationToken = if (prefs.usePrivateAgentToken) {
-                    apiClient.fetchConversationToken(agentId)
+                    runCatching { apiClient.fetchConversationToken(agentId) }.getOrNull()
                 } else {
                     null
                 }

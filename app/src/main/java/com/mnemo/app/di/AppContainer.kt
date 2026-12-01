@@ -512,12 +512,16 @@ class AppContainer(val context: Context) {
         VoicePrivacyGateway(privacyShield)
     }
 
+    val audioLevelMeter: com.mnemo.app.feature.voice.core.AudioLevelMeter by lazy {
+        com.mnemo.app.feature.voice.core.AudioLevelMeter()
+    }
+
     val voskModelLoader: VoskModelLoader by lazy {
         VoskModelLoader(context)
     }
 
     val voskSpeechRecognizer: VoskSpeechRecognizer by lazy {
-        VoskSpeechRecognizer(context, voskModelLoader)
+        VoskSpeechRecognizer(context, voskModelLoader, audioLevelMeter)
     }
 
     val offlineTtsManager: OfflineTtsManager by lazy {
@@ -531,6 +535,7 @@ class AppContainer(val context: Context) {
             privacyGateway = voicePrivacyGateway,
             offlineTtsManager = offlineTtsManager,
             assistantEngine = assistantEngine,
+            audioLevelMeter = audioLevelMeter,
             voiceManagerProvider = { voiceManager }
         )
     }
@@ -571,7 +576,8 @@ class AppContainer(val context: Context) {
             modelLoader = voskModelLoader,
             recognizer = hybridSttRouter,
             speaker = hybridSpeechRouter,
-            assistantEngine = assistantEngine
+            assistantEngine = assistantEngine,
+            audioLevelMeter = audioLevelMeter
         )
     }
 

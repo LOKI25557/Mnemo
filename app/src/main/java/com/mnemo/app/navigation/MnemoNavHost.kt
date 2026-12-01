@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -59,8 +60,8 @@ fun MnemoNavHost(
     val activity = context as? ComponentActivity
     val factory = MnemoViewModelFactory(app.container)
 
-    val prefsState by app.container.appPreferencesManager.state.collectAsState()
-    val pendingShare by app.container.sharedImportCoordinator.pendingRequest.collectAsState()
+    val prefsState by app.container.appPreferencesManager.state.collectAsStateWithLifecycle()
+    val pendingShare by app.container.sharedImportCoordinator.pendingRequest.collectAsStateWithLifecycle()
 
     val startDest = if (prefsState.hasCompletedOnboarding) Screen.Home.route else Screen.Onboarding.route
 
@@ -155,7 +156,7 @@ fun MnemoNavHost(
                 } else {
                     viewModel(factory = factory)
                 }
-                val homeUiState by homeViewModel.uiState.collectAsState()
+                val homeUiState by homeViewModel.uiState.collectAsStateWithLifecycle()
                 val lifecycleOwner = LocalLifecycleOwner.current
 
                 DisposableEffect(lifecycleOwner, homeViewModel) {
@@ -230,7 +231,7 @@ fun MnemoNavHost(
                 } else {
                     viewModel(factory = factory)
                 }
-                val chatUiState by chatViewModel.uiState.collectAsState()
+                val chatUiState by chatViewModel.uiState.collectAsStateWithLifecycle()
 
                 ChatScreen(
                     uiState = chatUiState,
@@ -251,7 +252,8 @@ fun MnemoNavHost(
                     onEnableAndStartConversationalAgent = { chatViewModel.enableAndStartConversationalAgent(textOnly = false) },
                     onStopConversationalAgent = chatViewModel::stopConversationalAgent,
                     onToggleConversationalMute = chatViewModel::toggleConversationalMute,
-                    onClearConversationalError = chatViewModel::clearConversationalError
+                    onClearConversationalError = chatViewModel::clearConversationalError,
+                    onSwitchVoiceMode = chatViewModel::switchVoiceMode
                 )
             }
 
@@ -261,7 +263,7 @@ fun MnemoNavHost(
                 } else {
                     viewModel(factory = factory)
                 }
-                val memoriesUiState by memoriesViewModel.uiState.collectAsState()
+                val memoriesUiState by memoriesViewModel.uiState.collectAsStateWithLifecycle()
 
                 MemoriesScreen(
                     uiState = memoriesUiState,
@@ -291,7 +293,7 @@ fun MnemoNavHost(
                 } else {
                     viewModel(factory = factory)
                 }
-                val activityUiState by activityViewModel.uiState.collectAsState()
+                val activityUiState by activityViewModel.uiState.collectAsStateWithLifecycle()
 
                 ActivityScreen(
                     uiState = activityUiState,
@@ -324,7 +326,7 @@ fun MnemoNavHost(
 
             composable(Screen.DataSources.route) {
                 val dsViewModel: DataSourcesViewModel = viewModel(factory = factory)
-                val dsUiState by dsViewModel.uiState.collectAsState()
+                val dsUiState by dsViewModel.uiState.collectAsStateWithLifecycle()
                 val lifecycleOwner = LocalLifecycleOwner.current
 
                 DisposableEffect(lifecycleOwner, dsViewModel) {
@@ -353,7 +355,7 @@ fun MnemoNavHost(
 
             composable(Screen.PrivacyCenter.route) {
                 val privacyViewModel: PrivacyCenterViewModel = viewModel(factory = factory)
-                val privacyUiState by privacyViewModel.uiState.collectAsState()
+                val privacyUiState by privacyViewModel.uiState.collectAsStateWithLifecycle()
 
                 PrivacyCenterScreen(
                     uiState = privacyUiState,
@@ -398,7 +400,7 @@ fun MnemoNavHost(
                 } else {
                     viewModel(factory = factory)
                 }
-                val voiceUiState by voiceTestViewModel.uiState.collectAsState()
+                val voiceUiState by voiceTestViewModel.uiState.collectAsStateWithLifecycle()
 
                 VoiceTestScreen(
                     uiState = voiceUiState,

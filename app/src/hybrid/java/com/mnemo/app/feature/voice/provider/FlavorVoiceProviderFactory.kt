@@ -2,6 +2,7 @@ package com.mnemo.app.feature.voice.provider
 
 import android.content.Context
 import com.mnemo.app.feature.voice.agent.ElevenLabsConversationManager
+import com.mnemo.app.feature.voice.core.AudioLevelMeter
 import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.app.feature.voice.stt.ElevenLabsSttManager
 import com.mnemo.app.feature.voice.tts.ElevenLabsApiClient
@@ -21,6 +22,7 @@ class FlavorVoiceProviderFactory : VoiceProviderFactory {
         privacyGateway: VoicePrivacyGateway,
         offlineTtsManager: OfflineTtsManager,
         assistantEngine: AssistantEngine,
+        audioLevelMeter: AudioLevelMeter,
         voiceManagerProvider: () -> VoiceManager
     ): FlavorVoiceDependencies {
         val networkMonitor = AndroidNetworkAvailabilityMonitor(context)
@@ -34,7 +36,8 @@ class FlavorVoiceProviderFactory : VoiceProviderFactory {
         val cloudRecognizer = ElevenLabsSttManager(
             context = context,
             apiClient = apiClient,
-            consentManager = consentManager
+            consentManager = consentManager,
+            audioLevelMeter = audioLevelMeter
         )
         val conversationBridge = ElevenLabsConversationManager(
             context = context,

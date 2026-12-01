@@ -75,7 +75,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mnemo.app.ui.components.MnemoReactiveWaveform
+import com.mnemo.app.feature.voice.core.VoiceUiMode
+import com.mnemo.app.feature.voice.core.toUiMode
+import com.mnemo.app.ui.components.MnemoCompanionOrb
+import com.mnemo.app.ui.components.RibbonWave
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.Indigo500
 import com.mnemo.app.ui.theme.MnemoTheme
@@ -100,7 +103,7 @@ fun FloatingAssistantOverlay(
 ) {
     MnemoTheme(darkTheme = false) {
         if (!uiState.isExpanded) {
-            FloatingBubbleView(onClick = onBubbleClick)
+            FloatingBubbleView(onClick = onBubbleClick, uiState = uiState)
         } else {
             ExpandedAssistantPanel(
                 uiState = uiState,
@@ -116,41 +119,35 @@ fun FloatingAssistantOverlay(
 }
 
 /**
- * Minimalist, rounded circular floating bubble with subtle elevation and shadow.
+ * Minimalist circular floating AI companion orb with Lilac Dawn breathing glow.
  */
 @Composable
 fun FloatingBubbleView(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    uiState: FloatingAssistantUiState = FloatingAssistantUiState()
 ) {
-    val gradientBrush = Brush.linearGradient(
-        colors = listOf(
-            Indigo500,
-            Sky400
-        )
-    )
-
+    val effectiveMode = if (uiState.isLoading) VoiceUiMode.THINKING else uiState.voiceState.toUiMode()
     Box(
         modifier = modifier
-            .size(60.dp)
+            .size(64.dp)
             .shadow(elevation = 10.dp, shape = CircleShape)
             .clip(CircleShape)
-            .background(gradientBrush),
+            .background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Default.Shield,
-            contentDescription = "Mnemo Assistant",
-            tint = Color.White,
-            modifier = Modifier.size(30.dp)
+        MnemoCompanionOrb(
+            mode = effectiveMode,
+            level = uiState.audioLevel,
+            size = 60.dp
         )
 
-        // Pulsing green offline indicator dot
+        // Pulsing green on-device readiness dot
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 8.dp, end = 8.dp)
-                .size(10.dp)
+                .size(9.dp)
                 .clip(CircleShape)
                 .background(Emerald500)
         )
@@ -288,25 +285,31 @@ fun ExpandedAssistantPanel(
                         .verticalScroll(scrollState)
                 ) {
                     if (uiState.isListening || uiState.isSpeaking || uiState.isLoading) {
+                        val compactMode = when {
+                            uiState.isLoading -> VoiceUiMode.THINKING
+                            else -> uiState.voiceState.toUiMode()
+                        }
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 10.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                MnemoReactiveWaveform(
-                                    voiceState = uiState.voiceState,
-                                    amplitude = uiState.audioLevel,
-                                    height = 46.dp
+                                RibbonWave(
+                                    level = uiState.audioLevel,
+                                    mode = compactMode,
+                                    modifier = Modifier.height(120.dp),
+                                    lineCount = 7,
+                                    strokeWidth = 2.4.dp
                                 )
                                 val waveStatus = when {
                                     uiState.partialTranscript.isNotBlank() -> uiState.partialTranscript
-                                    uiState.isListening -> "Listening to you..."
-                                    uiState.isLoading -> "Searching local memory..."
-                                    uiState.isSpeaking -> "Speaking reply..."
+                                    uiState.isListening -> "Listening"
+                                    uiState.isLoading -> "Searching your memory"
+                                    uiState.isSpeaking -> "Speaking"
                                     else -> ""
                                 }
                                 if (waveStatus.isNotBlank()) {
@@ -509,7 +512,7 @@ fun ExpandedAssistantPanel(
                 ) {
                     Icon(
                         imageVector = if (uiState.isListening) Icons.Default.Stop else Icons.Default.Mic,
-                        contentDescription = if (uiState.isListening) "Stop listening" else "Voice Input",
+                        contentDescription = if (uiState.isListening) "Stop listening" else "Start listening",
                         tint = if (uiState.isListening) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )

@@ -2,48 +2,62 @@ package com.mnemo.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Professional Light Theme Palette (Primary Default Identity)
-val MnemoCanvasLight = Color(0xFFF6F8FC)
-val MnemoSurfaceLight = Color(0xFFFFFFFF)
-val MnemoSurfaceElevatedLight = Color(0xFFEEF2FA)
-val MnemoBorderLight = Color(0xFFE5EAF2)
-val MnemoTextPrimaryLight = Color(0xFF172033)
-val MnemoTextSecondaryLight = Color(0xFF697386)
+// "Lilac Dawn" Primary Light Theme Palette
+val LilacBackground = Color(0xFFF6F4FF)
+val LilacSurface = Color(0xFFFFFFFF)
+val LilacSurfaceElevated = Color(0xFFEFEAFC)
+val LilacOutline = Color(0xFFE4E0F7)
+val LilacInk = Color(0xFF241B4B)
+val LilacMutedText = Color(0xFF6F6A8F)
 
-val MnemoBluePrimary = Color(0xFF5271E8)
-val MnemoBlueDeep = Color(0xFF3956C7)
-val MnemoCyanAccent = Color(0xFF58C6E7)
-val MnemoLavenderAccent = Color(0xFFA99AF5)
-val MnemoPinkAccent = Color(0xFFF472B6)
-val MnemoSoftBlueContainer = Color(0xFFEAF0FF)
-val MnemoSoftLavenderContainer = Color(0xFFF1EEFE)
+val LilacCoreViolet = Color(0xFF7C5CFF)
+val LilacDeepPurple = Color(0xFF6545B5)
+val LilacOrchid = Color(0xFFC77DFF)
+val LilacPinkGlow = Color(0xFFFF8FB8)
+val LilacLavenderContainer = Color(0xFFE9E0FF)
+val LilacPinkContainer = Color(0xFFF7E8F5)
 
-// Semantic tokens harmonized with Light Theme defaults while keeping existing symbols source-compatible
-val ObsidianCanvas = MnemoCanvasLight
-val ObsidianSurface = MnemoSurfaceLight
-val ObsidianSurfaceElevated = MnemoSurfaceElevatedLight
-val ObsidianBorder = MnemoBorderLight
-val ObsidianTextPrimary = MnemoTextPrimaryLight
-val ObsidianTextSecondary = MnemoTextSecondaryLight
+// Harmonized shared theme tokens preserving existing symbols cleanly
+val MnemoCanvasLight = LilacBackground
+val MnemoSurfaceLight = LilacSurface
+val MnemoSurfaceElevatedLight = LilacSurfaceElevated
+val MnemoBorderLight = LilacOutline
+val MnemoTextPrimaryLight = LilacInk
+val MnemoTextSecondaryLight = LilacMutedText
 
-val VioletPrimary = MnemoBluePrimary
-val VioletHero = MnemoBluePrimary
-val VioletDeep = MnemoBlueDeep
-val VioletGlow = MnemoCyanAccent
-val LavenderPastel = MnemoBluePrimary
-val LavenderSoft = MnemoSoftLavenderContainer
-val LavenderTintBg = MnemoCanvasLight
+val MnemoBluePrimary = LilacCoreViolet
+val MnemoBlueDeep = LilacDeepPurple
+val MnemoCyanAccent = LilacOrchid
+val MnemoLavenderAccent = LilacOrchid
+val MnemoPinkAccent = LilacPinkGlow
+val MnemoSoftBlueContainer = LilacLavenderContainer
+val MnemoSoftLavenderContainer = LilacPinkContainer
 
-val Slate900 = MnemoCanvasLight
-val Slate800 = MnemoSurfaceLight
-val Slate700 = MnemoSurfaceElevatedLight
-val Slate600 = MnemoTextSecondaryLight
-val Slate400 = MnemoTextSecondaryLight
-val Slate200 = MnemoTextPrimaryLight
+val ObsidianCanvas = LilacBackground
+val ObsidianSurface = LilacSurface
+val ObsidianSurfaceElevated = LilacSurfaceElevated
+val ObsidianBorder = LilacOutline
+val ObsidianTextPrimary = LilacInk
+val ObsidianTextSecondary = LilacMutedText
 
-val Indigo500 = MnemoBluePrimary
-val Indigo600 = MnemoBlueDeep
-val Sky400 = MnemoCyanAccent
+val VioletPrimary = LilacCoreViolet
+val VioletHero = LilacCoreViolet
+val VioletDeep = LilacDeepPurple
+val VioletGlow = LilacPinkGlow
+val LavenderPastel = LilacCoreViolet
+val LavenderSoft = LilacLavenderContainer
+val LavenderTintBg = LilacBackground
+
+val Slate900 = LilacBackground
+val Slate800 = LilacSurface
+val Slate700 = LilacSurfaceElevated
+val Slate600 = LilacMutedText
+val Slate400 = LilacMutedText
+val Slate200 = LilacInk
+
+val Indigo500 = LilacCoreViolet
+val Indigo600 = LilacDeepPurple
+val Sky400 = LilacOrchid
 val Emerald500 = Color(0xFF16A34A)
 val Rose500 = Color(0xFFE11D48)
 val Amber500 = Color(0xFFD97706)
