@@ -33,9 +33,13 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Assistant
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -76,6 +80,8 @@ import com.mnemo.app.feature.chat.components.MessageBubble
 import com.mnemo.app.feature.chat.components.MessageInputField
 import com.mnemo.app.feature.memory.AddMemoryDialog
 import com.mnemo.app.feature.voice.core.VoiceState
+import com.mnemo.app.feature.voice.provider.ConversationalAgentMode
+import com.mnemo.app.feature.voice.provider.ConversationalConnectionState
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.Indigo500
 import com.mnemo.app.ui.theme.Sky400
@@ -98,7 +104,11 @@ fun ChatScreen(
     onStopSpeaking: () -> Unit = {},
     onToggleAutoSpeak: (Boolean) -> Unit = {},
     onRetryLastQuery: () -> Unit = {},
-    onQuickQuery: (String) -> Unit = {}
+    onQuickQuery: (String) -> Unit = {},
+    onStartConversationalAgent: () -> Unit = {},
+    onStopConversationalAgent: () -> Unit = {},
+    onToggleConversationalMute: () -> Unit = {},
+    onClearConversationalError: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -109,6 +119,19 @@ fun ChatScreen(
 
     val isListening = uiState.voiceState == VoiceState.LISTENING || uiState.voiceState == VoiceState.PROCESSING
     val isSpeaking = uiState.voiceState == VoiceState.SPEAKING
+    val convState = uiState.conversationalState
+    val isConvActive = convState.connectionState == ConversationalConnectionState.CONNECTED ||
+        convState.connectionState == ConversationalConnectionState.CONNECTING
+
+    val convMicPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            onStartConversationalAgent()
+        } else {
+            Toast.makeText(context, "Microphone permission is required for live voice conversation.", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -201,6 +224,31 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    if (convState.isSupportedInFlavor) {
+                        IconButton(
+                            onClick = {
+                                if (isConvActive) {
+                                    onStopConversationalAgent()
+                                } else {
+                                    val hasPermission = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasPermission) {
+                                        onStartConversationalAgent()
+                                    } else {
+                                        convMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (isConvActive) Icons.Default.CallEnd else Icons.Default.RecordVoiceOver,
+                                contentDescription = if (isConvActive) "End Live Agent" else "Start ElevenLabs Live Agent",
+                                tint = if (isConvActive) MaterialTheme.colorScheme.error else Indigo500
+                            )
+                        }
+                    }
                     if (isSpeaking) {
                         IconButton(onClick = onStopSpeaking) {
                             Icon(
@@ -312,6 +360,109 @@ fun ChatScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            // Live ElevenLabs Conversational AI session banner
+            AnimatedVisibility(
+                visible = isConvActive || convState.errorMessage != null || convState.transcriptEntries.isNotEmpty()
+            ) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Indigo500.copy(alpha = 0.12f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    imageVector = Icons.Default.RecordVoiceOver,
+                                    contentDescription = null,
+                                    tint = Indigo500,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    val statusText = when (convState.connectionState) {
+                                        ConversationalConnectionState.CONNECTING -> "Connecting to ElevenLabs Agent..."
+                                        ConversationalConnectionState.CONNECTED -> {
+                                            if (convState.isMuted) "Live Agent • Muted"
+                                            else if (convState.agentMode == ConversationalAgentMode.SPEAKING) "Live Agent • Speaking"
+                                            else "Live Agent • Listening"
+                                        }
+                                        ConversationalConnectionState.DISCONNECTING -> "Disconnecting..."
+                                        ConversationalConnectionState.ERROR -> "Live Agent Error"
+                                        ConversationalConnectionState.DISCONNECTED -> "Last Live Conversation"
+                                    }
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Indigo500
+                                    )
+                                    convState.lastToolCallSummary?.let { toolInfo ->
+                                        Text(
+                                            text = toolInfo,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Emerald500
+                                        )
+                                    }
+                                }
+                            }
+                            if (isConvActive) {
+                                Row {
+                                    IconButton(onClick = onToggleConversationalMute) {
+                                        Icon(
+                                            imageVector = if (convState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                            contentDescription = if (convState.isMuted) "Unmute" else "Mute",
+                                            tint = if (convState.isMuted) MaterialTheme.colorScheme.error else Indigo500
+                                        )
+                                    }
+                                    IconButton(onClick = onStopConversationalAgent) {
+                                        Icon(
+                                            imageVector = Icons.Default.CallEnd,
+                                            contentDescription = "End live session",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        convState.errorMessage?.let { convErr ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = convErr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onClearConversationalError) {
+                                    Text("Dismiss")
+                                }
+                            }
+                        }
+
+                        if (convState.transcriptEntries.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            convState.transcriptEntries.takeLast(3).forEach { entry ->
+                                Text(
+                                    text = "${if (entry.isUser) "You" else "Loki (Eric)"}: ${entry.text}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (uiState.errorMessage != null) {
                 Card(
                     modifier = Modifier

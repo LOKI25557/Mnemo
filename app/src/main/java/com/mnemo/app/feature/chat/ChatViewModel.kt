@@ -4,6 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.app.feature.voice.core.VoiceState
+import com.mnemo.app.feature.voice.provider.ConversationalAgentBridge
+import com.mnemo.app.feature.voice.provider.ConversationalConnectionState
+import com.mnemo.app.feature.voice.provider.HybridSpeechRouter
+import com.mnemo.app.feature.voice.provider.VoiceConsentManager
+import com.mnemo.app.feature.voice.provider.VoiceMode
 import com.mnemo.core.model.DataSourceType
 import com.mnemo.core.model.MemoryItem
 import com.mnemo.core.model.repository.MemoryRepository
@@ -21,7 +26,10 @@ import java.util.UUID
 class ChatViewModel(
     private val assistantEngine: AssistantEngine,
     private val memoryRepository: MemoryRepository,
-    private val voiceManager: VoiceManager? = null
+    private val voiceManager: VoiceManager? = null,
+    private val voiceConsentManager: VoiceConsentManager? = null,
+    private val hybridSpeechRouter: HybridSpeechRouter? = null,
+    private val conversationalAgentBridge: ConversationalAgentBridge? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -64,6 +72,48 @@ class ChatViewModel(
                     if (err != null) {
                         _uiState.update { it.copy(errorMessage = err) }
                     }
+                }
+            }
+        }
+
+        voiceConsentManager?.let { cm ->
+            viewModelScope.launch {
+                cm.state.collect { prefs ->
+                    val label = when (prefs.voiceMode) {
+                        VoiceMode.PRIVATE_OFFLINE -> "Offline Voice"
+                        VoiceMode.ENHANCED_ELEVENLABS -> "ElevenLabs Voice"
+                        VoiceMode.CONVERSATIONAL_AGENT -> "ElevenLabs Live Agent"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            voiceMode = prefs.voiceMode,
+                            voiceModeLabel = label,
+                            isAutoSpeakEnabled = prefs.autoSpeakResponses,
+                            isCloudVoiceActive = prefs.voiceMode != VoiceMode.PRIVATE_OFFLINE
+                        )
+                    }
+                }
+            }
+        }
+
+        hybridSpeechRouter?.let { router ->
+            viewModelScope.launch {
+                router.routeStatus.collect { status ->
+                    _uiState.update {
+                        it.copy(
+                            isCloudVoiceActive = status.isCloudActive,
+                            voiceModeLabel = status.providerLabel,
+                            lastFallbackReason = status.fallbackReason
+                        )
+                    }
+                }
+            }
+        }
+
+        conversationalAgentBridge?.let { bridge ->
+            viewModelScope.launch {
+                bridge.sessionState.collect { convState ->
+                    _uiState.update { it.copy(conversationalState = convState) }
                 }
             }
         }
@@ -245,6 +295,10 @@ class ChatViewModel(
         _uiState.update { it.copy(errorMessage = null, partialTranscript = "") }
 
         listeningJob = viewModelScope.launch {
+            // Mutual exclusion: never capture mic simultaneously with ElevenLabs Conversational AI
+            if (_uiState.value.conversationalState.connectionState != ConversationalConnectionState.DISCONNECTED) {
+                conversationalAgentBridge?.endSession()
+            }
             var latestTranscript = ""
             try {
                 vm.startListeningEvents().collect { event ->
@@ -262,6 +316,40 @@ class ChatViewModel(
                 _uiState.update { it.copy(errorMessage = e.message ?: "Offline voice recognition failed.") }
             }
         }
+    }
+
+    fun startConversationalAgent(textOnly: Boolean = false) {
+        val bridge = conversationalAgentBridge ?: return
+        listeningJob?.cancel()
+        listeningJob = null
+        speakingJob?.cancel()
+        speakingJob = null
+        viewModelScope.launch {
+            voiceManager?.stopAll()
+            bridge.startSession(textOnly = textOnly)
+        }
+    }
+
+    fun stopConversationalAgent() {
+        val bridge = conversationalAgentBridge ?: return
+        viewModelScope.launch {
+            bridge.endSession()
+        }
+    }
+
+    fun toggleConversationalMute() {
+        val bridge = conversationalAgentBridge ?: return
+        viewModelScope.launch {
+            bridge.toggleMute()
+        }
+    }
+
+    fun sendConversationalText(message: String) {
+        conversationalAgentBridge?.sendTextMessage(message)
+    }
+
+    fun clearConversationalError() {
+        conversationalAgentBridge?.clearError()
     }
 
     fun stopVoiceListeningAndSubmit() {
@@ -370,6 +458,7 @@ class ChatViewModel(
         speakingJob?.cancel()
         viewModelScope.launch {
             voiceManager?.stopAll()
+            conversationalAgentBridge?.endSession()
         }
     }
 

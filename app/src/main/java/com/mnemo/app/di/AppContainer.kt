@@ -1,10 +1,21 @@
 package com.mnemo.app.di
 
 import android.content.Context
+import com.mnemo.app.BuildConfig
 import com.mnemo.app.feature.bubble.BubbleOverlayController
 import com.mnemo.app.feature.bubble.DefaultBubbleOverlayController
 import com.mnemo.app.feature.bubble.OverlayPermissionManager
 import com.mnemo.app.feature.voice.core.VoiceManager
+import com.mnemo.app.feature.voice.provider.ConversationalAgentBridge
+import com.mnemo.app.feature.voice.provider.FlavorVoiceDependencies
+import com.mnemo.app.feature.voice.provider.FlavorVoiceProviderFactory
+import com.mnemo.app.feature.voice.provider.HybridSpeechRouter
+import com.mnemo.app.feature.voice.provider.NetworkAvailabilityMonitor
+import com.mnemo.app.feature.voice.provider.VoiceConsentManager
+import com.mnemo.app.feature.voice.provider.VoicePrivacyGateway
+import com.mnemo.app.feature.voice.stt.VoskModelLoader
+import com.mnemo.app.feature.voice.stt.VoskSpeechRecognizer
+import com.mnemo.app.feature.voice.tts.OfflineTtsManager
 import com.mnemo.connectors.adapter.PermissionAdapter
 import com.mnemo.connectors.calendar.AndroidCalendarConnector
 import com.mnemo.connectors.calls.AndroidCallLogConnector
@@ -154,10 +165,59 @@ class AppContainer(val context: Context) {
         AssistantEngine(commandParser, toolRouter, retrievalOrchestrator)
     }
 
-    // 5. Offline Voice Subsystem (Pravee - Phase 1 & 2)
+    // 5. Voice Subsystem (Offline Vosk/TTS + Optional Hybrid ElevenLabs TTS & ConvAI)
+    val voiceConsentManager: VoiceConsentManager by lazy {
+        VoiceConsentManager(context)
+    }
+
+    val voicePrivacyGateway: VoicePrivacyGateway by lazy {
+        VoicePrivacyGateway()
+    }
+
+    val voskModelLoader: VoskModelLoader by lazy {
+        VoskModelLoader(context)
+    }
+
+    val offlineTtsManager: OfflineTtsManager by lazy {
+        OfflineTtsManager(context)
+    }
+
+    private val flavorVoiceDependencies: FlavorVoiceDependencies by lazy {
+        FlavorVoiceProviderFactory().createDependencies(
+            context = context,
+            consentManager = voiceConsentManager,
+            privacyGateway = voicePrivacyGateway,
+            offlineTtsManager = offlineTtsManager,
+            assistantEngine = assistantEngine,
+            voiceManagerProvider = { voiceManager }
+        )
+    }
+
+    val networkAvailabilityMonitor: NetworkAvailabilityMonitor by lazy {
+        flavorVoiceDependencies.networkMonitor
+    }
+
+    val conversationalAgentBridge: ConversationalAgentBridge by lazy {
+        flavorVoiceDependencies.conversationalAgentBridge
+    }
+
+    val hybridSpeechRouter: HybridSpeechRouter by lazy {
+        HybridSpeechRouter(
+            offlineSpeaker = offlineTtsManager,
+            cloudSpeaker = flavorVoiceDependencies.cloudSpeaker,
+            consentManager = voiceConsentManager,
+            networkMonitor = networkAvailabilityMonitor,
+            privacyGateway = voicePrivacyGateway,
+            isHybridFlavor = BuildConfig.IS_HYBRID_FLAVOR
+        )
+    }
+
     val voiceManager: VoiceManager by lazy {
         VoiceManager(
             context = context,
+            modelLoader = voskModelLoader,
+            recognizer = VoskSpeechRecognizer(context, voskModelLoader),
+            speaker = hybridSpeechRouter,
             assistantEngine = assistantEngine
         )
     }

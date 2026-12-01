@@ -175,7 +175,11 @@ fun MnemoNavHost(
                     onStopSpeaking = chatViewModel::stopSpeaking,
                     onToggleAutoSpeak = chatViewModel::setAutoSpeakEnabled,
                     onRetryLastQuery = chatViewModel::retryLastQuery,
-                    onQuickQuery = chatViewModel::sendQuickQuery
+                    onQuickQuery = chatViewModel::sendQuickQuery,
+                    onStartConversationalAgent = { chatViewModel.startConversationalAgent(textOnly = false) },
+                    onStopConversationalAgent = chatViewModel::stopConversationalAgent,
+                    onToggleConversationalMute = chatViewModel::toggleConversationalMute,
+                    onClearConversationalError = chatViewModel::clearConversationalError
                 )
             }
 

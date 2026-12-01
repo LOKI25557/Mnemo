@@ -44,12 +44,13 @@
 ## Phase 3 — ElevenLabs Enhanced Voice & Build Variants
 | Item | Status | Notes |
 |---|---|---|
-| Gradle product flavors (`offline`, `hybrid`) | NOT IMPLEMENTED | Single flavor currently; `AndroidManifest.xml` forbids `INTERNET` |
-| `HybridSpeechRouter` / `VoiceProvider` abstraction | NOT IMPLEMENTED | Pending |
-| `ElevenLabsApiClient` & authenticated FastAPI proxy | NOT IMPLEMENTED | Pending |
-| `VoiceConsentManager` & Privacy Gateway | NOT IMPLEMENTED | Pending |
-| Voice Settings UI (mode, voice, speed, preview) | NOT IMPLEMENTED | Pending |
-| Optional ElevenLabs Conversational Agent mode | NOT IMPLEMENTED | Pending evaluation after TTS works |
+| Gradle product flavors (`offline`, `hybrid`) | IMPLEMENTED AND VERIFIED | `offlineDebug`/`hybridDebug` built; merged manifest verified zero `INTERNET` in `offline`, `INTERNET` + `ACCESS_NETWORK_STATE` in `hybrid` |
+| `HybridSpeechRouter` / `VoiceProviderFactory` abstraction | IMPLEMENTED AND VERIFIED | Flavor-specific DI (`src/offline` vs `src/hybrid`), 6 unit tests passing in `VoicePrivacyAndRoutingTest` |
+| `ElevenLabsApiClient`, `ElevenLabsTtsManager`, `ElevenLabsAudioPlayer` | IMPLEMENTED BUT UNVERIFIED | Implemented with typed errors, `AudioFocusRequest`, temp cache cleanup; live API audio check pending credentials/device |
+| Authenticated Python FastAPI proxy (`backend/elevenlabs_proxy`) | IMPLEMENTED AND VERIFIED | Bearer auth (`hmac.compare_digest`), rate limit, size validation, zero body logging, `/v1/tts` & `/v1/convai/conversation-token`, 6/6 Python unittest tests passing |
+| `VoiceConsentManager` & `VoicePrivacyGateway` | IMPLEMENTED AND VERIFIED | `EncryptedSharedPreferences`, OTP/secret/card/PII blocking, non-sensitive cloud activity log |
+| ElevenLabs Conversational AI SDK (`ElevenLabsConversationManager`, `MnemoClientTool`) | IMPLEMENTED BUT UNVERIFIED | `io.elevenlabs:elevenlabs-android:0.13.1`, agent `agent_2701m8r6p4gae8xa1ksabq0nnktd`, `ask_mnemo` tool registered in `ConversationConfig`, 3 unit tests in `MnemoClientToolTest`; live device voice test pending |
+| Voice Settings UI (mode, voice, speed, preview) | NOT IMPLEMENTED | Will be delivered inside Settings & Privacy Center UI in Phase 9 |
 
 ## Phase 4 — Android Data Connectors
 | Item | Status | Notes |

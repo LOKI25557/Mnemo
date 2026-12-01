@@ -65,7 +65,11 @@ class VoiceManager(
 
     fun getDetectedModelPath(): String? = modelLoader.getDetectedModelPath()
 
-    fun getSelectedVoiceName(): String? = (speaker as? OfflineTtsManager)?.getSelectedVoiceName()
+    fun getSelectedVoiceName(): String? = when (speaker) {
+        is OfflineTtsManager -> speaker.getSelectedVoiceName()
+        is com.mnemo.app.feature.voice.provider.HybridSpeechRouter -> speaker.getOfflineVoiceName()
+        else -> null
+    }
 
     /**
      * Pre-loads/extracts the Vosk acoustic model on Dispatchers.IO so first listening starts immediately.
@@ -289,6 +293,7 @@ class VoiceManager(
         managerScope.launch {
             stopAll()
             (speaker as? OfflineTtsManager)?.shutdown()
+            (speaker as? com.mnemo.app.feature.voice.provider.HybridSpeechRouter)?.shutdown()
             modelLoader.release()
             managerScope.cancel()
         }

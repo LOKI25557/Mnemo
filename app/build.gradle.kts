@@ -21,6 +21,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "mode"
+    productFlavors {
+        create("offline") {
+            dimension = "mode"
+            applicationIdSuffix = ".offline"
+            buildConfigField("boolean", "IS_HYBRID_FLAVOR", "false")
+        }
+        create("hybrid") {
+            dimension = "mode"
+            applicationIdSuffix = ".hybrid"
+            buildConfigField("boolean", "IS_HYBRID_FLAVOR", "true")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -51,7 +65,7 @@ android {
     buildFeatures {
         compose = true
         aidl = false
-        buildConfig = false
+        buildConfig = true
         shaders = false
     }
 
@@ -107,6 +121,12 @@ dependencies {
     // Room
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
+
+    // WorkManager
+    implementation(libs.androidx.work.runtime.ktx)
+
+    // ElevenLabs Conversational AI SDK (strictly hybrid flavor only; excluded from offline APK)
+    "hybridImplementation"(libs.elevenlabs.android)
 
     // Tooling & Tests
     debugImplementation(libs.androidx.compose.ui.tooling)

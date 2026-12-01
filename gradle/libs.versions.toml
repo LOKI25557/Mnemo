@@ -16,6 +16,7 @@ sqlite = "2.4.0"
 securityCrypto = "1.1.0-alpha06"
 biometric = "1.2.0-alpha05"
 work = "2.10.0"
+elevenlabs = "0.13.1"
 junit = "4.13.2"
 androidxTestCore = "1.6.1"
 androidxTestExt = "1.2.1"
@@ -66,6 +67,9 @@ jna-aar = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 
 # WorkManager
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+
+# ElevenLabs Conversational AI (Hybrid flavor only)
+elevenlabs-android = { module = "io.elevenlabs:elevenlabs-android", version.ref = "elevenlabs" }
 
 # Testing
 junit = { module = "junit:junit", version.ref = "junit" }
