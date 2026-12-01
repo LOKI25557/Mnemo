@@ -154,9 +154,12 @@ class AppContainer(val context: Context) {
         AssistantEngine(commandParser, toolRouter, retrievalOrchestrator)
     }
 
-    // 5. Offline Voice Subsystem (Pravee - Phase 1)
+    // 5. Offline Voice Subsystem (Pravee - Phase 1 & 2)
     val voiceManager: VoiceManager by lazy {
-        VoiceManager(context)
+        VoiceManager(
+            context = context,
+            assistantEngine = assistantEngine
+        )
     }
 
     // 6. Floating Assistant Overlay (Loki)

@@ -14,6 +14,9 @@ enum class VoiceState {
     /** Decoding speech to text via local Vosk model. */
     PROCESSING,
 
+    /** Querying Loki's on-device AssistantEngine for a response. */
+    THINKING,
+
     /** Reading synthesized text aloud via offline Android TextToSpeech. */
     SPEAKING,
 
