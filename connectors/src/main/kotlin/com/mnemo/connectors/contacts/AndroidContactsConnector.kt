@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import com.mnemo.core.model.DataSourceType
 import com.mnemo.core.model.MemoryItem
 import com.mnemo.core.model.connector.ContactsConnector
+import com.mnemo.core.model.vault.RelationshipMappingRepository
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -19,7 +20,8 @@ import kotlin.math.min
  * (Levenshtein distance, token overlap, prefix matching) to handle exact names, partial queries, and typos.
  */
 class AndroidContactsConnector(
-    private val context: Context
+    private val context: Context,
+    private val relationshipRepository: RelationshipMappingRepository? = null
 ) : ContactsConnector {
 
     override suspend fun hasPermission(): Boolean {
@@ -37,34 +39,20 @@ class AndroidContactsConnector(
     }
 
     /**
-     * Places a call immediately when CALL_PHONE is granted, or opens the pre-filled phone dialer
-     * via ACTION_DIAL otherwise.
+     * Safely opens the pre-filled native Android phone dialer via [Intent.ACTION_DIAL].
+     * Never silently initiates a blind phone call without explicit user confirmation on the dialer.
      */
     override suspend fun placeCall(phoneNumber: String): Boolean {
         val sanitized = phoneNumber.filter { it.isDigit() || it == '+' }.trim()
         if (sanitized.isBlank()) return false
-        val action = if (hasCallPermission()) Intent.ACTION_CALL else Intent.ACTION_DIAL
-        val intent = Intent(action, Uri.fromParts("tel", sanitized, null)).apply {
+        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", sanitized, null)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return try {
-            context.startActivity(intent)
+            context.startActivity(dialIntent)
             true
         } catch (_: Exception) {
-            if (action == Intent.ACTION_CALL) {
-                try {
-                    context.startActivity(
-                        Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", sanitized, null)).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
-                    true
-                } catch (_: Exception) {
-                    false
-                }
-            } else {
-                false
-            }
+            false
         }
     }
 
@@ -74,15 +62,28 @@ class AndroidContactsConnector(
         }
 
         val trimmedQuery = query.trim()
-        val allContacts = loadAllContacts()
+        val confirmedMapping = try {
+            val tokens = ContactNameMatcher.extractMeaningfulTokens(trimmedQuery)
+            val primaryAlias = tokens.joinToString(" ").ifBlank { trimmedQuery }
+            relationshipRepository?.findByAlias(primaryAlias)
+                ?: relationshipRepository?.findByAlias(trimmedQuery)
+        } catch (_: Exception) {
+            null
+        }
 
+        val allContacts = loadAllContacts()
         if (allContacts.isEmpty()) {
             return emptyList()
         }
 
-        // Score and rank all contacts against the query
         val scoredContacts = allContacts.mapNotNull { contact ->
-            val score = calculateMatchScore(trimmedQuery, contact)
+            var score = calculateMatchScore(trimmedQuery, contact)
+            if (confirmedMapping != null &&
+                (contact.id == confirmedMapping.contactId ||
+                    contact.name.equals(confirmedMapping.contactName, ignoreCase = true))
+            ) {
+                score = maxOf(score, 0.99f)
+            }
             if (score > 0.45f) {
                 ScoredContact(contact, score)
             } else {
@@ -90,12 +91,8 @@ class AndroidContactsConnector(
             }
         }.sortedWith(compareByDescending<ScoredContact> { it.score }.thenBy { it.contact.name })
 
-        // Take top 10 best matches
         val topContacts = scoredContacts.take(10).map { it.contact }
-
-        // Populate email addresses for the top contacts
         populateEmailsForContacts(topContacts)
-
         return topContacts.map { it.toMemoryItem() }
     }
 
@@ -283,6 +280,15 @@ class AndroidContactsConnector(
                 sourceUri = "content://contacts/people/$id",
                 metadata = buildMap {
                     rawNumbers.firstOrNull()?.let { put("primaryPhone", it) }
+                    if (rawNumbers.isNotEmpty()) {
+                        put("phoneCount", rawNumbers.size.toString())
+                        put("allPhones", rawNumbers.joinToString("|"))
+                        put("allLabeledPhones", phoneNumbers.joinToString(" | "))
+                    }
+                    if (emails.isNotEmpty()) {
+                        put("primaryEmail", emails.first())
+                    }
+                    put("contactId", id)
                 }
             )
         }

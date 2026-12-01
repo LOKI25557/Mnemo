@@ -3,10 +3,18 @@ package com.mnemo.connectors.notifications
 import java.security.MessageDigest
 import java.util.Locale
 
+enum class NotificationCategory {
+    MESSAGES,
+    PROMOTIONS,
+    ALERTS,
+    OTHER
+}
+
 data class NotificationFilterConfig(
     val allowlistPackages: Set<String> = emptySet(),
     val denylistPackages: Set<String> = DEFAULT_DENYLIST_PACKAGES,
-    val excludeSensitive: Boolean = true
+    val excludeSensitive: Boolean = true,
+    val excludePromotions: Boolean = true
 ) {
     companion object {
         val DEFAULT_DENYLIST_PACKAGES = setOf(
@@ -87,8 +95,51 @@ object NotificationFilterPolicy {
             return NotificationFilterDecision.Reject("sensitive_filtered")
         }
 
+        val category = classifyCategory(pkg, title, text)
+        if (config.excludePromotions && category == NotificationCategory.PROMOTIONS) {
+            return NotificationFilterDecision.Reject("promotion_filtered")
+        }
+
         return NotificationFilterDecision.Allow
     }
+
+    fun classifyCategory(packageName: String, title: String, text: String): NotificationCategory {
+        val pkgLower = packageName.lowercase(Locale.ROOT)
+        val bodyLower = "$title $text".lowercase(Locale.ROOT)
+
+        if (promoKeywords.any { bodyLower.contains(it) }) {
+            return NotificationCategory.PROMOTIONS
+        }
+        if (pkgLower.contains("whatsapp") ||
+            pkgLower.contains("telegram") ||
+            pkgLower.contains("messaging") ||
+            pkgLower.contains("mms") ||
+            pkgLower.contains("signal") ||
+            pkgLower.contains("instagram") ||
+            pkgLower.contains("orca") ||
+            pkgLower.contains("slack") ||
+            pkgLower.contains("teams") ||
+            pkgLower.contains("discord") ||
+            pkgLower.contains("gm")
+        ) {
+            return NotificationCategory.MESSAGES
+        }
+        if (pkgLower.contains("calendar") || pkgLower.contains("clock") || pkgLower.contains("reminder")) {
+            return NotificationCategory.ALERTS
+        }
+        return NotificationCategory.OTHER
+    }
+
+    private val promoKeywords = listOf(
+        "flat 50% off",
+        "limited time offer",
+        "use promo code",
+        "flash sale",
+        "unsubscribe",
+        "claim your reward",
+        "exclusive deal",
+        "shop now and save"
+    )
 
     fun isSensitiveContent(text: String): Boolean {
         val lower = text.lowercase(Locale.ROOT)

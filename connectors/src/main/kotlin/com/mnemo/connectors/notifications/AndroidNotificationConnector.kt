@@ -56,21 +56,45 @@ class AndroidNotificationConnector(
         return merged.take(limit)
     }
 
-    override suspend fun searchMessages(query: String): List<MemoryItem> {
-        if (query.isBlank()) return emptyList()
+    override suspend fun searchMessages(query: String): List<MemoryItem> =
+        searchMessagesInRange(query, startTimeMs = null, endTimeMs = null)
+
+    override suspend fun searchMessagesInRange(
+        query: String,
+        startTimeMs: Long?,
+        endTimeMs: Long?,
+        limit: Int
+    ): List<MemoryItem> {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isBlank() && startTimeMs == null && endTimeMs == null) return emptyList()
+
         val persisted = try {
-            onSearchPersisted?.invoke(query).orEmpty()
+            if (cleanQuery.isBlank()) {
+                onLoadPersisted?.invoke(250).orEmpty()
+            } else {
+                onSearchPersisted?.invoke(cleanQuery).orEmpty()
+            }
         } catch (_: Exception) {
             emptyList()
         }
-        val localMatches = capturedMessages.filter {
-            it.title.contains(query, ignoreCase = true) ||
-                it.content.contains(query, ignoreCase = true) ||
-                (it.personName?.contains(query, ignoreCase = true) == true)
+        val localMatches = if (cleanQuery.isBlank()) {
+            capturedMessages.toList()
+        } else {
+            capturedMessages.filter {
+                it.title.contains(cleanQuery, ignoreCase = true) ||
+                    it.content.contains(cleanQuery, ignoreCase = true) ||
+                    (it.personName?.contains(cleanQuery, ignoreCase = true) == true)
+            }
         }
         return (localMatches + persisted)
             .distinctBy { it.id }
+            .filter { item ->
+                val afterStart = startTimeMs == null || item.timestamp >= startTimeMs
+                val beforeEnd = endTimeMs == null || item.timestamp <= endTimeMs
+                afterStart && beforeEnd
+            }
             .sortedByDescending { it.timestamp }
+            .take(limit)
     }
 
     /**
@@ -107,6 +131,7 @@ class AndroidNotificationConnector(
             }
         }
 
+        val category = NotificationFilterPolicy.classifyCategory(pkg, sender, text)
         val item = MemoryItem(
             id = "notif_${dedupHash.take(16)}_$id",
             sourceType = DataSourceType.MESSAGE,
@@ -118,6 +143,7 @@ class AndroidNotificationConnector(
             metadata = mapOf(
                 "package" to pkg,
                 "appLabel" to appLabel,
+                "category" to category.name,
                 "sha256" to dedupHash,
                 "origin" to "notification"
             )

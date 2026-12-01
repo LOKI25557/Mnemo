@@ -47,7 +47,32 @@ class CallContactToolTest {
         assertTrue(res.isSuccess)
         assertFalse(res.requiresConfirmation)
         assertEquals("+919876543210", fake.lastDialedNumber)
-        assertTrue(res.message.contains("Calling Dadu"))
+        assertTrue(res.message.contains("Opening dialer for Dadu"))
+    }
+
+    @Test
+    fun asksSelectionWhenSingleContactHasMultiplePhoneNumbers() = runTest {
+        val fake = FakeContactsConnector(
+            listOf(
+                MemoryItem(
+                    id = "contact_multi",
+                    sourceType = DataSourceType.CONTACT,
+                    title = "Dad",
+                    content = "Phone: Mobile: +919800000001, Work: +919800000002",
+                    personName = "Dad",
+                    sourceUri = "content://contacts/multi",
+                    metadata = mapOf(
+                        "primaryPhone" to "+919800000001",
+                        "allPhones" to "+919800000001|+919800000002",
+                        "allLabeledPhones" to "Mobile: +919800000001 | Work: +919800000002"
+                    )
+                )
+            )
+        )
+        val tool = CallContactTool(fake)
+        val res = tool.execute(mapOf("query" to "Dad"))
+        assertTrue(res.requiresConfirmation)
+        assertEquals(null, fake.lastDialedNumber)
     }
 
     @Test

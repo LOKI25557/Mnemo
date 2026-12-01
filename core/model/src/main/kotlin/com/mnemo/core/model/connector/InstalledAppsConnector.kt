@@ -18,6 +18,12 @@ interface InstalledAppsConnector {
     suspend fun findAppByName(appName: String): MemoryItem?
 
     /**
+     * Finds multiple candidate installed apps when a query may be ambiguous.
+     */
+    suspend fun findMatchingApps(appName: String, limit: Int = 5): List<MemoryItem> =
+        listOfNotNull(findAppByName(appName))
+
+    /**
      * Attempts to launch an installed application by package name.
      *
      * @return True if intent was dispatched successfully, false otherwise.

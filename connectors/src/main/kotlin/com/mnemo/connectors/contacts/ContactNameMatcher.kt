@@ -15,6 +15,37 @@ object ContactNameMatcher {
         "of", "to", "for", "please", "pls", "now", "hey", "ok", "okay", "mnemo", "memo"
     )
 
+    private val relationshipAliasGroups: List<Set<String>> = listOf(
+        setOf("dad", "daddy", "father", "papa", "appa", "pappa", "baba", "abbu"),
+        setOf("mom", "mommy", "mum", "mummy", "mother", "amma", "maa", "ammi"),
+        setOf("bro", "brother", "bhai", "bhaiya", "anna"),
+        setOf("sis", "sister", "didi", "akka"),
+        setOf("grandpa", "grandfather", "dada", "dadu", "thatha", "nana"),
+        setOf("grandma", "grandmother", "dadi", "nani", "paati"),
+        setOf("wife", "spouse", "hubby", "husband")
+    )
+
+    /**
+     * Expands a relationship query word into synonymous local terms (e.g., "dad" -> ["dad", "daddy", "father", "appa", ...]).
+     * Distinct family terms such as "dadu" (grandfather) vs "dad" (father) remain in separate synonym sets
+     * unless mapped explicitly by user confirmation.
+     */
+    fun expandRelationshipTerms(rawQuery: String): List<String> {
+        val tokens = extractMeaningfulTokens(rawQuery)
+        if (tokens.isEmpty()) return emptyList()
+        val expanded = linkedSetOf<String>()
+        expanded.addAll(tokens)
+        for (tok in tokens) {
+            val collapsed = collapseElongation(tok)
+            for (group in relationshipAliasGroups) {
+                if (tok in group || collapsed in group) {
+                    expanded.addAll(group)
+                }
+            }
+        }
+        return expanded.toList()
+    }
+
     fun normalizeLetters(raw: String): String {
         return raw
             .lowercase(Locale.ROOT)
@@ -90,6 +121,17 @@ object ContactNameMatcher {
         if (nJoined == qJoined || nCompact == qCompact || nCompact == qTrimS) return 1.0f
         if (nCollapsed == qCollapsed && qCollapsed.length >= 2) return 0.96f
 
+        // 1b. Relationship synonym equivalence boost (e.g. query "dad" vs contact named "Appa" / "Father")
+        val expandedQueryTerms = expandRelationshipTerms(rawQuery)
+        var relationshipBoost = 0f
+        for (alias in expandedQueryTerms) {
+            if (alias == nJoined || alias == nCompact) {
+                relationshipBoost = max(relationshipBoost, 0.90f)
+            } else if (alias in nameTokens) {
+                relationshipBoost = max(relationshipBoost, 0.88f)
+            }
+        }
+
         // 2. Prefix / Suffix / Substring match
         if (nJoined.startsWith(qJoined) || nJoined.endsWith(qJoined)) return 0.93f
         if (nCompact.contains(qTrimS) && qTrimS.length >= 3) return 0.88f
@@ -163,7 +205,7 @@ object ContactNameMatcher {
             }
         }
 
-        return bestScore
+        return max(bestScore, relationshipBoost)
     }
 
     private fun levenshtein(s1: String, s2: String): Int {

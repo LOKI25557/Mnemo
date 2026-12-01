@@ -22,7 +22,8 @@ class OpenAppTool(
     )
 
     override suspend fun execute(arguments: Map<String, String>): AssistantResult {
-        val appName = arguments["appName"] ?: ""
+        val rawName = arguments["appName"] ?: ""
+        val appName = rawName.trim().trimEnd('.', '!', '?')
         if (appName.isBlank()) {
             return AssistantResult.failure(
                 message = "Please specify which application you would like to open.",
@@ -30,11 +31,32 @@ class OpenAppTool(
             )
         }
 
-        val app = appsConnector.findAppByName(appName)
-            ?: return AssistantResult.failure(
+        val matches = appsConnector.findMatchingApps(appName, limit = 4)
+        if (matches.isEmpty()) {
+            return AssistantResult.failure(
                 message = "Could not find an installed app named '$appName'.",
                 error = AssistantError.notFound("installed app", appName)
             )
+        }
+
+        val exactOrSingle = matches.firstOrNull { it.title.equals(appName, ignoreCase = true) }
+        if (matches.size > 1 && exactOrSingle == null && arguments["confirmedPackage"].isNullOrBlank()) {
+            val candidatesList = matches.mapIndexed { idx, candidate ->
+                "${idx + 1}. ${candidate.title} (${candidate.id})"
+            }.joinToString("\n")
+            return AssistantResult.confirmationRequired(
+                message = "I found multiple apps matching '$appName'. Which one should I open?\n\n$candidatesList",
+                sources = matches.map {
+                    SourceReference(DataSourceType.INSTALLED_APP, it.title, it.sourceUri)
+                },
+                data = matches
+            )
+        }
+
+        val targetPackage = arguments["confirmedPackage"]?.takeIf { it.isNotBlank() }
+        val app = exactOrSingle
+            ?: matches.firstOrNull { it.id == targetPackage }
+            ?: matches.first()
 
         val launched = appsConnector.openApp(app.id)
         return if (launched) {

@@ -5,6 +5,7 @@ import com.mnemo.app.BuildConfig
 import com.mnemo.app.feature.bubble.BubbleOverlayController
 import com.mnemo.app.feature.bubble.DefaultBubbleOverlayController
 import com.mnemo.app.feature.bubble.OverlayPermissionManager
+import com.mnemo.app.feature.gmail.FlavorEmailConnectorFactory
 import com.mnemo.app.feature.settings.AppPreferencesManager
 import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.app.feature.voice.provider.ConversationalAgentBridge
@@ -23,6 +24,7 @@ import com.mnemo.connectors.calls.AndroidCallLogConnector
 import com.mnemo.connectors.contacts.AndroidContactsConnector
 import com.mnemo.connectors.files.AndroidFilesConnector
 import com.mnemo.connectors.installedapps.AndroidInstalledAppsConnector
+import com.mnemo.connectors.media.AndroidMediaConnector
 import com.mnemo.connectors.notifications.AndroidNotificationConnector
 import com.mnemo.app.background.ingestion.MemoryIngestionPipeline
 import com.mnemo.app.background.ingestion.SharedImportCoordinator
@@ -52,8 +54,10 @@ import com.mnemo.core.model.cloud.FutureCloudArchiveRepository
 import com.mnemo.core.model.connector.CalendarConnector
 import com.mnemo.core.model.connector.CallLogConnector
 import com.mnemo.core.model.connector.ContactsConnector
+import com.mnemo.core.model.connector.EmailConnector
 import com.mnemo.core.model.connector.FilesConnector
 import com.mnemo.core.model.connector.InstalledAppsConnector
+import com.mnemo.core.model.connector.MediaConnector
 import com.mnemo.core.model.connector.NotificationsConnector
 import com.mnemo.core.model.repository.EmbeddingRepository
 import com.mnemo.core.model.repository.MemoryRepository
@@ -83,9 +87,12 @@ import com.mnemo.intelligence.router.ToolRouter
 import com.mnemo.intelligence.semantic.EmbeddingIndexManager
 import com.mnemo.intelligence.semantic.LocalEmbeddingEngine
 import com.mnemo.intelligence.tools.CallContactTool
+import com.mnemo.intelligence.tools.CreateCalendarEventTool
 import com.mnemo.intelligence.tools.FindContactTool
 import com.mnemo.intelligence.tools.FindFilesTool
+import com.mnemo.intelligence.tools.FindPhotosTool
 import com.mnemo.intelligence.tools.OpenAppTool
+import com.mnemo.intelligence.tools.SearchEmailsTool
 import com.mnemo.intelligence.tools.SearchMessagesTool
 import com.mnemo.intelligence.tools.UpcomingEventsTool
 import com.mnemo.intelligence.tools.ViewCallHistoryTool
@@ -192,6 +199,7 @@ class AppContainer(val context: Context) {
                 embeddingRepository.deleteAll()
                 database.connectorSettingDao().deleteAll()
                 database.auditLogDao().deleteAll()
+                emailConnector.disconnect()
                 voiceConsentManager.clearCloudActivityLog()
                 voiceConsentManager.clearCredentials()
             }
@@ -202,9 +210,9 @@ class AppContainer(val context: Context) {
         PermissionStateHelper(context)
     }
 
-    // 3. System Connectors (Dadu)
+    // 3. System Connectors
     val contactsConnector: ContactsConnector by lazy {
-        AndroidContactsConnector(context)
+        AndroidContactsConnector(context, relationshipMappingRepository)
     }
 
     val callLogConnector: CallLogConnector by lazy {
@@ -215,20 +223,72 @@ class AppContainer(val context: Context) {
         AndroidCalendarConnector(context)
     }
 
+    val mediaConnector: MediaConnector by lazy {
+        AndroidMediaConnector(context, relationshipMappingRepository)
+    }
+
+    val emailConnector: EmailConnector by lazy {
+        FlavorEmailConnectorFactory.create(context, keyStoreProvider)
+    }
+
     val notificationsConnector: NotificationsConnector by lazy {
         AndroidNotificationConnector(
             context = context,
-            onPersistMemory = { item -> memoryRepository.insert(item) },
+            onPersistMemory = { item ->
+                memoryIngestionPipeline.ingestItems(
+                    items = listOf(item),
+                    sourceType = DataSourceType.MESSAGE,
+                    action = "NOTIFICATION_INGEST"
+                )
+            },
             onLoadPersisted = { limit ->
-                memoryRepository.getBySource(DataSourceType.MESSAGE, limit)
+                val general = memoryRepository.getBySource(DataSourceType.MESSAGE, limit)
                     .filter { it.metadata["origin"] == "notification" }
+                val privateMsgs = if (!vaultLockManager.evaluateAutoLock()) {
+                    privateVaultRepository.getAll(limit)
+                        .filter { it.sourceType == DataSourceType.MESSAGE }
+                        .map { rec ->
+                            com.mnemo.core.model.MemoryItem(
+                                id = rec.id,
+                                sourceType = rec.sourceType,
+                                title = rec.title,
+                                content = rec.content,
+                                personName = rec.personName,
+                                timestamp = rec.createdAt,
+                                sourceUri = rec.sourceUri,
+                                metadata = rec.metadata
+                            )
+                        }
+                } else emptyList()
+                (general + privateMsgs).distinctBy { it.id }.sortedByDescending { it.timestamp }.take(limit)
             },
             onSearchPersisted = { query ->
-                memoryRepository.search(query, 50)
+                val general = memoryRepository.search(query, 50)
                     .filter { it.sourceType == DataSourceType.MESSAGE && it.metadata["origin"] == "notification" }
+                val privateMsgs = if (!vaultLockManager.evaluateAutoLock()) {
+                    privateVaultRepository.search(query, 30)
+                        .filter { it.sourceType == DataSourceType.MESSAGE }
+                        .map { rec ->
+                            com.mnemo.core.model.MemoryItem(
+                                id = rec.id,
+                                sourceType = rec.sourceType,
+                                title = rec.title,
+                                content = rec.content,
+                                personName = rec.personName,
+                                timestamp = rec.createdAt,
+                                sourceUri = rec.sourceUri,
+                                metadata = rec.metadata
+                            )
+                        }
+                } else emptyList()
+                (general + privateMsgs).distinctBy { it.id }.sortedByDescending { it.timestamp }
             },
             onDeletePersisted = { memoryRepository.deleteByMetadata("origin", "notification") },
-            onDeletePersistedById = { id -> memoryRepository.deleteById(id) }
+            onDeletePersistedById = { id ->
+                val g = memoryRepository.deleteById(id)
+                val p = privateVaultRepository.deleteById(id)
+                g || p
+            }
         )
     }
 
@@ -253,7 +313,9 @@ class AppContainer(val context: Context) {
                 callLogConnector = callLogConnector,
                 notificationsConnector = notificationsConnector,
                 filesConnector = filesConnector,
-                installedAppsConnector = installedAppsConnector
+                installedAppsConnector = installedAppsConnector,
+                mediaConnector = mediaConnector,
+                emailConnector = emailConnector
             )
         }
     }
@@ -371,9 +433,12 @@ class AppContainer(val context: Context) {
             register(FindContactTool(contactsConnector))
             register(CallContactTool(contactsConnector))
             register(ViewCallHistoryTool(callLogConnector))
-            register(UpcomingEventsTool(calendarConnector))
+            register(UpcomingEventsTool(calendarConnector, relativeDateParser))
+            register(CreateCalendarEventTool(calendarConnector))
             register(OpenAppTool(installedAppsConnector))
-            register(SearchMessagesTool(notificationsConnector))
+            register(SearchMessagesTool(notificationsConnector, relativeDateParser))
+            register(SearchEmailsTool(emailConnector, relativeDateParser))
+            register(FindPhotosTool(mediaConnector, relativeDateParser))
             register(FindFilesTool(filesConnector))
         }
     }

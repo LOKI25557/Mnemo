@@ -73,8 +73,30 @@ class RelativeDateParser(
                 val weekStart = startOfWeek(cal) + 7 * dayMs
                 ResolvedDateRange(weekStart, weekStart + 7 * dayMs - 1, "next week")
             }
+            lower.contains("last month") || lower.contains("previous month") -> monthRange(cal, monthOffset = -1, label = "last month")
+            lower.contains("this month") -> monthRange(cal, monthOffset = 0, label = "this month")
+            lower.contains("next month") -> monthRange(cal, monthOffset = 1, label = "next month")
             else -> parseNextWeekday(lower, todayStart)
         }
+    }
+
+    private fun monthRange(reference: Calendar, monthOffset: Int, label: String): ResolvedDateRange {
+        val c = reference.clone() as Calendar
+        c.set(Calendar.DAY_OF_MONTH, 1)
+        c.add(Calendar.MONTH, monthOffset)
+        c.set(Calendar.HOUR_OF_DAY, 0)
+        c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        val startMs = c.timeInMillis
+
+        c.set(Calendar.DAY_OF_MONTH, c.getActualMaximum(Calendar.DAY_OF_MONTH))
+        c.set(Calendar.HOUR_OF_DAY, 23)
+        c.set(Calendar.MINUTE, 59)
+        c.set(Calendar.SECOND, 59)
+        c.set(Calendar.MILLISECOND, 999)
+        val endMs = c.timeInMillis
+        return ResolvedDateRange(startMs = startMs, endMs = endMs, label = label)
     }
 
     private fun parseNextWeekday(lower: String, todayStart: Long): ResolvedDateRange? {

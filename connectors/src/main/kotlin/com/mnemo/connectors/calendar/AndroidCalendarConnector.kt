@@ -3,7 +3,9 @@ package com.mnemo.connectors.calendar
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
 import com.mnemo.core.model.DataSourceType
@@ -39,6 +41,118 @@ class AndroidCalendarConnector(
             context,
             android.Manifest.permission.WRITE_CALENDAR
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    override fun canWriteCalendar(): Boolean = hasWritePermission()
+
+    override suspend fun createCalendarEvent(
+        title: String,
+        startTimeMs: Long,
+        endTimeMs: Long,
+        description: String,
+        location: String,
+        isAllDay: Boolean,
+        rrule: String?
+    ): MemoryItem? {
+        if (title.isBlank()) return null
+
+        // Duplicate prevention check when READ_CALENDAR is available
+        if (hasPermission()) {
+            val windowPadding = 30L * 60L * 1000L
+            val existing = getEvents(startTimeMs - windowPadding, maxOf(endTimeMs, startTimeMs) + windowPadding)
+            val duplicate = existing.firstOrNull { it.title.equals(title.trim(), ignoreCase = true) }
+            if (duplicate != null) {
+                return duplicate
+            }
+        }
+
+        if (hasWritePermission()) {
+            val targetCalendarId = findPrimaryWritableCalendarId()
+            if (targetCalendarId != null) {
+                val effectiveEnd = if (endTimeMs > startTimeMs) endTimeMs else startTimeMs + 3600_000L
+                val values = ContentValues().apply {
+                    put(CalendarContract.Events.DTSTART, startTimeMs)
+                    if (isAllDay) {
+                        put(CalendarContract.Events.ALL_DAY, 1)
+                        put(CalendarContract.Events.DTEND, startTimeMs + 24L * 60L * 60L * 1000L)
+                    } else {
+                        put(CalendarContract.Events.DTEND, effectiveEnd)
+                    }
+                    put(CalendarContract.Events.TITLE, title.trim())
+                    if (description.isNotBlank()) put(CalendarContract.Events.DESCRIPTION, description.trim())
+                    if (location.isNotBlank()) put(CalendarContract.Events.EVENT_LOCATION, location.trim())
+                    if (!rrule.isNullOrBlank()) put(CalendarContract.Events.RRULE, rrule)
+                    put(CalendarContract.Events.CALENDAR_ID, targetCalendarId)
+                    put(
+                        CalendarContract.Events.EVENT_TIMEZONE,
+                        if (isAllDay) "UTC" else TimeZone.getDefault().id
+                    )
+                }
+                try {
+                    val insertedUri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                    if (insertedUri != null) {
+                        val eventId = insertedUri.lastPathSegment ?: System.currentTimeMillis().toString()
+                        val displayTime = if (isAllDay) {
+                            "All day (${dateFormat.format(Date(startTimeMs))})"
+                        } else {
+                            "${dateTimeFormat.format(Date(startTimeMs))} – ${timeFormat.format(Date(effectiveEnd))}"
+                        }
+                        return MemoryItem(
+                            id = "event_${eventId}_$startTimeMs",
+                            sourceType = DataSourceType.CALENDAR,
+                            title = title.trim(),
+                            content = "Scheduled: $displayTime" + if (!rrule.isNullOrBlank()) " (Yearly recurring)" else "",
+                            timestamp = startTimeMs,
+                            sourceUri = insertedUri.toString(),
+                            metadata = buildMap {
+                                put("eventId", eventId)
+                                put("createdByMnemo", "true")
+                                if (!rrule.isNullOrBlank()) put("rrule", rrule)
+                            }
+                        )
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        // Fallback: open native Calendar insert UI pre-filled cleanly
+        val fallbackIntent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, title.trim())
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startTimeMs)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, maxOf(endTimeMs, startTimeMs + 3600_000L))
+            if (isAllDay) putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+            if (description.isNotBlank()) putExtra(CalendarContract.Events.DESCRIPTION, description.trim())
+            if (location.isNotBlank()) putExtra(CalendarContract.Events.EVENT_LOCATION, location.trim())
+            if (!rrule.isNullOrBlank()) putExtra(CalendarContract.Events.RRULE, rrule)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(fallbackIntent)
+            MemoryItem(
+                id = "calendar_intent_$startTimeMs",
+                sourceType = DataSourceType.CALENDAR,
+                title = title.trim(),
+                content = "Opened Calendar app to confirm and save event on ${dateFormat.format(Date(startTimeMs))}.",
+                timestamp = startTimeMs,
+                sourceUri = "content://com.android.calendar/time/$startTimeMs",
+                metadata = mapOf("viaIntent" to "true")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun openCalendarAt(timestampMs: Long): Boolean {
+        val uri = Uri.parse("content://com.android.calendar/time/$timestampMs")
+        return try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override suspend fun getEvents(startTime: Long, endTime: Long): List<MemoryItem> {

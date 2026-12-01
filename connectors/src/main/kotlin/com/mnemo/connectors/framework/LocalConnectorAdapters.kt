@@ -7,8 +7,10 @@ import com.mnemo.core.model.connector.ConnectorCapability
 import com.mnemo.core.model.connector.ConnectorDescriptor
 import com.mnemo.core.model.connector.ContactsConnector
 import com.mnemo.core.model.connector.DataSensitivity
+import com.mnemo.core.model.connector.EmailConnector
 import com.mnemo.core.model.connector.FilesConnector
 import com.mnemo.core.model.connector.InstalledAppsConnector
+import com.mnemo.core.model.connector.MediaConnector
 import com.mnemo.core.model.connector.MnemoConnector
 import com.mnemo.core.model.connector.NotificationsConnector
 
@@ -89,14 +91,42 @@ class InstalledAppsMnemoConnector(private val delegate: InstalledAppsConnector) 
 class VoiceCallingMnemoConnector(private val contactsConnector: ContactsConnector) : MnemoConnector {
     override val descriptor = ConnectorDescriptor(
         id = "voice_calling",
-        displayName = "Direct Voice Calling",
+        displayName = "Smart Dialer Calling",
         sourceType = DataSourceType.CONTACT,
         capabilities = setOf(ConnectorCapability.LAUNCH_ACTION),
-        requiredPermissions = listOf("android.permission.CALL_PHONE"),
+        requiredPermissions = listOf("android.permission.READ_CONTACTS"),
         dataSensitivity = DataSensitivity.MEDIUM,
-        limitations = "When granted, saying 'Call Dadu' dials directly; otherwise opens pre-filled phone dialer."
+        limitations = "Opens pre-filled native phone dialer safely via ACTION_DIAL for user-confirmed calling."
     )
-    override suspend fun isPermissionGranted(): Boolean = contactsConnector.hasCallPermission()
+    override suspend fun isPermissionGranted(): Boolean = contactsConnector.hasPermission()
+}
+
+class MediaMnemoConnector(private val delegate: MediaConnector) : MnemoConnector {
+    override val descriptor = ConnectorDescriptor(
+        id = "gallery_media",
+        displayName = "Gallery & Photo Albums",
+        sourceType = DataSourceType.PHOTO_ALBUM,
+        capabilities = setOf(ConnectorCapability.SEARCH, ConnectorCapability.READ_RECENT),
+        requiredPermissions = listOf("android.permission.READ_MEDIA_IMAGES"),
+        dataSensitivity = DataSensitivity.HIGH,
+        limitations = "Uses lazy MediaStore content:// URIs without duplicating media into encrypted SQLite."
+    )
+    override suspend fun isPermissionGranted(): Boolean = delegate.hasPermission()
+}
+
+class GmailMnemoConnector(private val delegate: EmailConnector) : MnemoConnector {
+    override val descriptor = ConnectorDescriptor(
+        id = "google_gmail_oauth",
+        displayName = "Gmail (Read-Only OAuth)",
+        sourceType = DataSourceType.EMAIL,
+        capabilities = setOf(ConnectorCapability.SEARCH, ConnectorCapability.READ_RECENT),
+        requiredPermissions = listOf("Google OAuth gmail.readonly"),
+        isOnline = true,
+        dataSensitivity = DataSensitivity.HIGH,
+        limitations = "Confidential emails stay isolated locally; never sent to ElevenLabs or cloud archive."
+    )
+    override suspend fun isPermissionGranted(): Boolean = delegate.isAuthorized()
+    override suspend fun isAvailable(): Boolean = delegate.isAvailableInBuild() && delegate.isAuthorized()
 }
 
 /**
@@ -132,7 +162,9 @@ object DefaultConnectorRegistrar {
         callLogConnector: CallLogConnector,
         notificationsConnector: NotificationsConnector,
         filesConnector: FilesConnector,
-        installedAppsConnector: InstalledAppsConnector
+        installedAppsConnector: InstalledAppsConnector,
+        mediaConnector: MediaConnector? = null,
+        emailConnector: EmailConnector? = null
     ) {
         registry.register(ContactsMnemoConnector(contactsConnector))
         registry.register(CalendarMnemoConnector(calendarConnector))
@@ -141,17 +173,21 @@ object DefaultConnectorRegistrar {
         registry.register(FilesMnemoConnector(filesConnector))
         registry.register(InstalledAppsMnemoConnector(installedAppsConnector))
         registry.register(VoiceCallingMnemoConnector(contactsConnector))
+        mediaConnector?.let { registry.register(MediaMnemoConnector(it)) }
 
-        // Optional OAuth cloud integrations (clearly marked Not Configured)
-        registry.register(
-            UnconfiguredCloudConnector(
-                id = "google_gmail_oauth",
-                displayName = "Gmail (Optional Cloud)",
-                sourceType = DataSourceType.MESSAGE,
-                capabilities = setOf(ConnectorCapability.SEARCH),
-                limitations = "OAuth Client ID not configured. Offline-first sources are unaffected."
+        if (emailConnector != null) {
+            registry.register(GmailMnemoConnector(emailConnector))
+        } else {
+            registry.register(
+                UnconfiguredCloudConnector(
+                    id = "google_gmail_oauth",
+                    displayName = "Gmail (Optional Cloud)",
+                    sourceType = DataSourceType.EMAIL,
+                    capabilities = setOf(ConnectorCapability.SEARCH),
+                    limitations = "OAuth Client ID not configured. Offline-first sources are unaffected."
+                )
             )
-        )
+        }
         registry.register(
             UnconfiguredCloudConnector(
                 id = "google_drive_oauth",

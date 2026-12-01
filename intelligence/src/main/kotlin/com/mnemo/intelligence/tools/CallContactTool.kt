@@ -41,11 +41,7 @@ class CallContactTool(
             val launched = contactsConnector.placeCall(spokenDigits)
             return if (launched) {
                 AssistantResult.success(
-                    message = if (contactsConnector.hasCallPermission()) {
-                        "Calling $spokenDigits..."
-                    } else {
-                        "Opening dialer for $spokenDigits..."
-                    }
+                    message = "Opening dialer for $spokenDigits..."
                 )
             } else {
                 AssistantResult.failure(
@@ -102,7 +98,23 @@ class CallContactTool(
             ranked.firstOrNull()?.item ?: items.first()
         }
 
-        val phone = extractPrimaryPhone(target)
+        val distinctPhones = target.metadata["allPhones"]
+            ?.split("|")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.distinct()
+            .orEmpty()
+
+        if (distinctPhones.size > 1 && arguments["selectedNumber"].isNullOrBlank()) {
+            val labeled = target.metadata["allLabeledPhones"] ?: distinctPhones.joinToString(", ")
+            return AssistantResult.confirmationRequired(
+                message = "${target.title} has multiple numbers ($labeled). Opening dialer requires selecting a number or tapping below.",
+                sources = sources,
+                data = listOf(target)
+            )
+        }
+
+        val phone = arguments["selectedNumber"]?.takeIf { it.isNotBlank() } ?: extractPrimaryPhone(target)
         if (phone.isNullOrBlank()) {
             return AssistantResult.success(
                 message = "${target.title} doesn't have a saved phone number.",
@@ -113,9 +125,8 @@ class CallContactTool(
 
         val started = contactsConnector.placeCall(phone)
         return if (started) {
-            val prefix = if (contactsConnector.hasCallPermission()) "Calling" else "Opening dialer for"
             AssistantResult.success(
-                message = "$prefix ${target.title} ($phone)...",
+                message = "Opening dialer for ${target.title} ($phone)...",
                 sources = listOf(
                     SourceReference(
                         sourceType = DataSourceType.CONTACT,

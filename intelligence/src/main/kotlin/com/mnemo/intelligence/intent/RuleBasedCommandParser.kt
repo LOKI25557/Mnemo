@@ -50,6 +50,53 @@ class RuleBasedCommandParser {
             )
         }
 
+        // 2b. Gmail / Email search: "Search my emails from Rahul", "Unread gmail messages", "Find invoice email"
+        if (lower.contains("email") || lower.contains("gmail") || lower.contains("mail from") || lower.contains("inbox")) {
+            val sender = Regex("""\bfrom\s+([A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]+)?)""").find(lower)?.groupValues?.getOrNull(1)
+            val cleanQuery = sender ?: lower
+                .replace(Regex("""^(?:check|show|find|search|get|read|summarize)\s+(?:my\s+)?"""), "")
+                .replace(Regex("""\b(?:emails?|gmail|inbox|messages?)\b"""), "")
+                .trim()
+                .trimEnd('.', '!', '?')
+            return AssistantCommand(
+                rawQuery = rawQuery,
+                intent = AssistantIntent.FIND_EMAILS,
+                arguments = mapOf("query" to cleanQuery, "rawQuery" to rawQuery),
+                confidenceScore = 0.92f
+            )
+        }
+
+        // 2c. Photos / Gallery Albums: "Show Goa photos", "Find photos from last month", "Pictures of Mom"
+        if (lower.contains("photo") || lower.contains("picture") || lower.contains("album") ||
+            lower.contains("gallery") || lower.contains("screenshot")) {
+            val cleaned = lower
+                .replace(Regex("""^(?:show|find|open|get|search)\s+(?:me\s+)?(?:my\s+)?"""), "")
+                .replace(Regex("""\b(?:photos?|pictures?|albums?|gallery|images?)\b"""), "")
+                .replace(Regex("""\b(?:from|in|of|the)\b"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .trimEnd('.', '!', '?')
+            return AssistantCommand(
+                rawQuery = rawQuery,
+                intent = AssistantIntent.FIND_PHOTOS,
+                arguments = mapOf("query" to cleaned, "rawQuery" to rawQuery),
+                confidenceScore = 0.91f
+            )
+        }
+
+        // 2d. Calendar Event / Birthday creation: "Add Mom's birthday on June 14", "Schedule meeting tomorrow at 4pm"
+        if ((lower.startsWith("add ") || lower.startsWith("create ") || lower.startsWith("schedule ")) &&
+            (lower.contains("birthday") || lower.contains("bday") || lower.contains("event") ||
+                lower.contains("meeting") || lower.contains("appointment") || lower.contains("calendar"))
+        ) {
+            return AssistantCommand(
+                rawQuery = rawQuery,
+                intent = AssistantIntent.CREATE_CALENDAR_EVENT,
+                arguments = mapOf("query" to rawQuery),
+                confidenceScore = 0.93f
+            )
+        }
+
         // 3. Summary: "Give me a summary of today's important events", "Summarize today", "Daily briefing"
         if (lower.contains("summary") || lower.contains("summarize") || lower.contains("briefing")) {
             return AssistantCommand(
@@ -74,7 +121,7 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 5. Messages & Notifications: "What did Rahul message me?", "What notifications did I receive today?"
+        // 5. Messages & Notifications: "What did Rahul message me?", "What notifications did I receive today?", "Messages from last month"
         if (lower.contains("message") || lower.contains("text from") || lower.contains("chat") ||
             lower.contains("notification") || lower.contains("mentioned")) {
             val sender = extractMessageSender(lower)
@@ -84,7 +131,10 @@ class RuleBasedCommandParser {
             return AssistantCommand(
                 rawQuery = rawQuery,
                 intent = AssistantIntent.SEARCH_MESSAGES,
-                arguments = mapOf("query" to queryTarget),
+                arguments = mapOf(
+                    "query" to queryTarget,
+                    "rawQuery" to rawQuery
+                ),
                 confidenceScore = 0.88f,
                 entities = buildList {
                     if (sender != null) add(EntityMatch("sender", sender, 0.88f))
@@ -148,6 +198,16 @@ class RuleBasedCommandParser {
             }
         }
 
+        // 7c. Birthday retrieval queries: "When is Mom's birthday?", "Upcoming birthdays"
+        if (lower.contains("birthday") || lower.contains("bday")) {
+            return AssistantCommand(
+                rawQuery = rawQuery,
+                intent = AssistantIntent.SHOW_CALENDAR_EVENTS,
+                arguments = mapOf("range" to "upcoming", "rawQuery" to rawQuery),
+                confidenceScore = 0.93f
+            )
+        }
+
         // 8. Contact lookup: "Find Rahul's number", "get dadu number", "Do I have a contact named Rhaul?", "Who is Rahul"
         val contactName = extractContactName(lower)
         val hasExplicitContactWord = lower.contains("phone") || lower.contains("contact") ||
@@ -167,20 +227,23 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 9. Calendar / Events / Meetings: "What meetings do I have tomorrow?", "Show my upcoming calendar events"
+        // 9. Calendar / Events / Meetings: "What meetings do I have tomorrow?", "Show my upcoming calendar events", "Events last month"
         if (lower.contains("calendar") || lower.contains("upcoming event") ||
             lower.contains("event") || lower.contains("events") || lower.contains("schedule") ||
             lower.contains("meeting") || lower.contains("meetings") || lower.contains("agenda") || lower.contains("appointment")) {
             val range = when {
                 lower.contains("tomorrow") -> "tomorrow"
                 lower.contains("today") -> "today"
+                lower.contains("last month") || lower.contains("previous month") -> "last month"
+                lower.contains("this month") -> "this month"
+                lower.contains("next month") -> "next month"
                 lower.contains("week") -> "week"
                 else -> "upcoming"
             }
             return AssistantCommand(
                 rawQuery = rawQuery,
                 intent = AssistantIntent.SHOW_CALENDAR_EVENTS,
-                arguments = mapOf("range" to range),
+                arguments = mapOf("range" to range, "rawQuery" to rawQuery),
                 confidenceScore = 0.92f,
                 entities = listOf(EntityMatch("range", range, 0.9f))
             )

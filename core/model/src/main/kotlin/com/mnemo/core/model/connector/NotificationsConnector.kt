@@ -23,4 +23,21 @@ interface NotificationsConnector {
      * Searches message content for keywords or participant names.
      */
     suspend fun searchMessages(query: String): List<MemoryItem>
+
+    /**
+     * Searches messages filtered by an optional [startTimeMs]..[endTimeMs] window.
+     */
+    suspend fun searchMessagesInRange(
+        query: String,
+        startTimeMs: Long?,
+        endTimeMs: Long?,
+        limit: Int = 50
+    ): List<MemoryItem> {
+        val base = if (query.isBlank()) getRecentMessages(limit * 2) else searchMessages(query)
+        return base.filter { item ->
+            val afterStart = startTimeMs == null || item.timestamp >= startTimeMs
+            val beforeEnd = endTimeMs == null || item.timestamp <= endTimeMs
+            afterStart && beforeEnd
+        }.take(limit)
+    }
 }

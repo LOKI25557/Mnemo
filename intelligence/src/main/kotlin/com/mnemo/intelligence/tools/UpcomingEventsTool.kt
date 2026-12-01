@@ -7,20 +7,23 @@ import com.mnemo.core.model.SourceReference
 import com.mnemo.core.model.ToolParameter
 import com.mnemo.core.model.connector.CalendarConnector
 import com.mnemo.core.model.tool.MnemoTool
+import com.mnemo.intelligence.context.RelativeDateParser
 import java.util.Calendar
 
 /**
- * Tool for fetching calendar events from the local calendar provider.
- * Supports relative date queries such as "today", "tomorrow", "this week", or "upcoming".
+ * Tool for fetching calendar events and birthdays from the local calendar provider.
+ * Supports relative date queries ("today", "tomorrow", "this week", "last month", "next month") and birthdays.
  */
 class UpcomingEventsTool(
-    private val calendarConnector: CalendarConnector
+    private val calendarConnector: CalendarConnector,
+    private val dateParser: RelativeDateParser = RelativeDateParser()
 ) : MnemoTool {
     override val id: String = "tool.calendar.events"
     override val name: String = "Upcoming Events"
-    override val description: String = "Retrieves scheduled events from the device calendar."
+    override val description: String = "Retrieves scheduled events and birthdays from the device calendar."
     override val parameters: List<ToolParameter> = listOf(
-        ToolParameter(name = "range", type = "string", description = "Time range (today, tomorrow, week, upcoming)", isRequired = false)
+        ToolParameter(name = "range", type = "string", description = "Time range (today, tomorrow, week, last month, this month, upcoming)", isRequired = false),
+        ToolParameter(name = "rawQuery", type = "string", description = "Original user query", isRequired = false)
     )
 
     override suspend fun execute(arguments: Map<String, String>): AssistantResult {
@@ -32,7 +35,34 @@ class UpcomingEventsTool(
         }
 
         val range = arguments["range"]?.lowercase() ?: "upcoming"
-        val (startTime, endTime, label) = calculateTimeWindow(range)
+        val rawQuery = arguments["rawQuery"]?.lowercase() ?: range
+
+        if (rawQuery.contains("birthday") || rawQuery.contains("bday")) {
+            val cal = Calendar.getInstance()
+            val start = cal.timeInMillis - 7L * 24 * 3600_000L
+            val end = cal.timeInMillis + 365L * 24 * 3600_000L
+            val events = calendarConnector.getEvents(start, end)
+                .filter { it.title.contains("birthday", ignoreCase = true) || it.content.contains("birthday", ignoreCase = true) }
+            if (events.isEmpty()) {
+                return AssistantResult.success(
+                    message = "No upcoming birthdays were found on your synced device calendar.",
+                    sources = emptyList()
+                )
+            }
+            val sources = events.map { SourceReference(DataSourceType.CALENDAR, it.title, it.sourceUri, it.content) }
+            val summary = buildString {
+                append("Found ${events.size} birthday(s):\n\n")
+                events.forEachIndexed { idx, ev -> append("${idx + 1}. ${ev.title} — ${ev.content}\n") }
+            }.trim()
+            return AssistantResult.success(message = summary, sources = sources, data = events)
+        }
+
+        val parsedRange = dateParser.extractDateRange(rawQuery)
+        val (startTime, endTime, label) = if (parsedRange != null) {
+            Triple(parsedRange.startMs, parsedRange.endMs, parsedRange.label)
+        } else {
+            calculateTimeWindow(range)
+        }
 
         val events = calendarConnector.getEvents(startTime, endTime)
 

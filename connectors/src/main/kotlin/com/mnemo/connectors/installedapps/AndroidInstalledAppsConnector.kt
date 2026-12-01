@@ -60,12 +60,104 @@ class AndroidInstalledAppsConnector(
             "com.oneplus.gallery",
             "com.sec.android.gallery3d"
         ),
+        "gallery" to listOf(
+            "com.coloros.gallery3d",
+            "com.oneplus.gallery",
+            "com.google.android.apps.photos",
+            "com.sec.android.gallery3d"
+        ),
         "files" to listOf(
             "com.google.android.apps.nbu.files",
             "com.coloros.filemanager",
             "com.android.documentsui"
+        ),
+        "whatsapp" to listOf(
+            "com.whatsapp",
+            "com.whatsapp.w4b"
+        ),
+        "instagram" to listOf(
+            "com.instagram.android"
+        ),
+        "gmail" to listOf(
+            "com.google.android.gm"
+        ),
+        "youtube" to listOf(
+            "com.google.android.youtube",
+            "com.google.android.apps.youtube.music"
+        ),
+        "maps" to listOf(
+            "com.google.android.apps.maps"
+        ),
+        "google maps" to listOf(
+            "com.google.android.apps.maps"
+        ),
+        "spotify" to listOf(
+            "com.spotify.music"
+        ),
+        "chrome" to listOf(
+            "com.android.chrome"
+        ),
+        "phone" to listOf(
+            "com.google.android.dialer",
+            "com.android.dialer",
+            "com.oplus.dialer"
+        ),
+        "dialer" to listOf(
+            "com.google.android.dialer",
+            "com.android.dialer",
+            "com.oplus.dialer"
+        ),
+        "messages" to listOf(
+            "com.google.android.apps.messaging",
+            "com.android.mms"
         )
     )
+
+    override suspend fun findMatchingApps(appName: String, limit: Int): List<MemoryItem> {
+        val cleanName = appName.trim().lowercase(Locale.ROOT)
+            .removePrefix("the ")
+            .removePrefix("my ")
+            .trim()
+        if (cleanName.isBlank()) return emptyList()
+
+        val apps = getInstalledApps()
+        val aliasPackages = standardSystemAliases[cleanName].orEmpty().toSet()
+
+        val scored = apps.mapNotNull { app ->
+            val labelLower = app.title.lowercase(Locale.ROOT)
+            val pkgLower = app.id.lowercase(Locale.ROOT)
+            val score = when {
+                labelLower == cleanName -> 1.0f
+                app.id in aliasPackages -> 0.96f
+                labelLower.startsWith(cleanName) -> 0.92f
+                labelLower.contains(cleanName) || cleanName.contains(labelLower) -> 0.86f
+                pkgLower.contains(cleanName.replace(" ", "")) -> 0.80f
+                cleanName.length >= 3 -> similarityScore(cleanName, labelLower)
+                else -> 0f
+            }
+            if (score >= 0.72f) app to score else null
+        }.sortedByDescending { it.second }.map { it.first }
+
+        if (scored.isNotEmpty()) return scored.take(limit)
+
+        val directAlias = findAppByName(cleanName)
+        return listOfNotNull(directAlias).take(limit)
+    }
+
+    fun openUriAction(uriString: String, mimeType: String? = null, targetPackage: String? = null): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                val uri = android.net.Uri.parse(uriString)
+                if (mimeType != null) setDataAndType(uri, mimeType) else data = uri
+                if (!targetPackage.isNullOrBlank()) setPackage(targetPackage)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     override suspend fun getInstalledApps(): List<MemoryItem> {
         val intent = Intent(Intent.ACTION_MAIN, null).apply {

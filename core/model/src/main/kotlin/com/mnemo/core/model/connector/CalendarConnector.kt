@@ -24,4 +24,23 @@ interface CalendarConnector {
      * Searches calendar events matching a title, description, or attendee query.
      */
     suspend fun searchEvents(query: String): List<MemoryItem>
+
+    /**
+     * Checks if WRITE_CALENDAR permission is currently granted.
+     */
+    fun canWriteCalendar(): Boolean = false
+
+    /**
+     * Creates a calendar event (including all-day / yearly recurring birthdays) with duplicate prevention.
+     * Implementations should fall back cleanly to launching Calendar insert UI when direct write is unavailable.
+     */
+    suspend fun createCalendarEvent(
+        title: String,
+        startTimeMs: Long,
+        endTimeMs: Long,
+        description: String = "",
+        location: String = "",
+        isAllDay: Boolean = false,
+        rrule: String? = null
+    ): MemoryItem? = null
 }
