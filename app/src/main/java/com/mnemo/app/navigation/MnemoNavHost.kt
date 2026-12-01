@@ -369,6 +369,7 @@ fun MnemoNavHost(
                     onRevokeCloudVoiceConsent = privacyViewModel::revokeCloudVoiceConsent,
                     onWipeAllMemory = privacyViewModel::wipeAllEncryptedMemory,
                     onClearBanner = privacyViewModel::clearBanner,
+                    onNavigateToDiagnostics = { navController.navigate(Screen.Diagnostics.route) },
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
@@ -382,8 +383,12 @@ fun MnemoNavHost(
             }
 
             composable(Screen.Diagnostics.route) {
+                val voiceState = app.container.voiceConsentManager.state.value
                 DiagnosticScreen(
-                    onNavigateBack = { navController.popBackStack() }
+                    onNavigateBack = { navController.popBackStack() },
+                    onNavigateToPrivacyCenter = { navController.navigate(Screen.PrivacyCenter.route) },
+                    voiceModeLabel = voiceState.voiceMode.name.replace('_', ' '),
+                    hasElevenLabsCredentials = voiceState.hasDirectApiKey || voiceState.proxyBaseUrl.isNotBlank()
                 )
             }
 

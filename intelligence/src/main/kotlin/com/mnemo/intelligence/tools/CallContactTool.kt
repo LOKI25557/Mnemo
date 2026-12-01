@@ -76,26 +76,56 @@ class CallContactTool(
         }
 
         val target = if (items.size == 1) {
-            items.first()
-        } else {
-            val ranked = fuzzyMatchEngine.matchAndRankMultiField(
-                query = query,
-                items = items,
-                minScoreThreshold = 0.25f,
-                fieldSelectors = mapOf("name" to { it.title })
-            )
-            val isAmbiguous = fuzzyMatchEngine.isAmbiguous(ranked, ambiguityMargin = 0.08f)
-            if (isAmbiguous) {
-                val options = items.take(3).mapIndexed { idx, item ->
-                    "${idx + 1}. ${item.title} (${extractPrimaryPhone(item) ?: item.content})"
-                }.joinToString("\n")
+            val single = items.first()
+            val score = single.metadata["matchScore"]?.toFloatOrNull()
+            if (score != null && score < 0.72f) {
                 return AssistantResult.confirmationRequired(
-                    message = "I found multiple contacts matching '$query'. Which one should I call?\n\n$options",
+                    message = "Closest match for '$query' is ${single.title} (${extractPrimaryPhone(single) ?: single.content}). Tap Call below to confirm.",
                     sources = sources,
                     data = items
                 )
             }
-            ranked.firstOrNull()?.item ?: items.first()
+            single
+        } else {
+            val scoredByConnector = items.mapNotNull { item ->
+                item.metadata["matchScore"]?.toFloatOrNull()?.let { s -> item to s }
+            }.sortedByDescending { it.second }
+
+            if (scoredByConnector.size >= 2) {
+                val top = scoredByConnector[0]
+                val second = scoredByConnector[1]
+                val closeHighMatches = top.second - second.second < 0.06f && second.second >= 0.78f
+                if (closeHighMatches) {
+                    val options = scoredByConnector.take(3).mapIndexed { idx, (item, _) ->
+                        "${idx + 1}. ${item.title} (${extractPrimaryPhone(item) ?: item.content})"
+                    }.joinToString("\n")
+                    return AssistantResult.confirmationRequired(
+                        message = "I found multiple contacts matching '$query'. Which one should I call?\n\n$options",
+                        sources = sources,
+                        data = scoredByConnector.map { it.first }
+                    )
+                }
+                top.first
+            } else {
+                val ranked = fuzzyMatchEngine.matchAndRankMultiField(
+                    query = query,
+                    items = items,
+                    minScoreThreshold = 0.25f,
+                    fieldSelectors = mapOf("name" to { it.title })
+                )
+                val isAmbiguous = fuzzyMatchEngine.isAmbiguous(ranked, ambiguityMargin = 0.08f)
+                if (isAmbiguous) {
+                    val options = items.take(3).mapIndexed { idx, item ->
+                        "${idx + 1}. ${item.title} (${extractPrimaryPhone(item) ?: item.content})"
+                    }.joinToString("\n")
+                    return AssistantResult.confirmationRequired(
+                        message = "I found multiple contacts matching '$query'. Which one should I call?\n\n$options",
+                        sources = sources,
+                        data = items
+                    )
+                }
+                ranked.firstOrNull()?.item ?: items.first()
+            }
         }
 
         val distinctPhones = target.metadata["allPhones"]

@@ -7,6 +7,38 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+fun loadRootDotEnv(): Map<String, String> {
+    val envFile = rootProject.file(".env")
+    if (!envFile.exists()) return emptyMap()
+    val result = linkedMapOf<String, String>()
+    envFile.readLines(Charsets.UTF_8).forEach { rawLine ->
+        val line = rawLine.trim()
+        if (line.isEmpty() || line.startsWith("#")) return@forEach
+        val idx = line.indexOf('=')
+        if (idx <= 0) return@forEach
+        val key = line.substring(0, idx).trim()
+        var value = line.substring(idx + 1).trim()
+        if ((value.startsWith("\"") && value.endsWith("\"")) ||
+            (value.startsWith("'") && value.endsWith("'"))
+        ) {
+            if (value.length >= 2) value = value.substring(1, value.length - 1)
+        }
+        result[key] = value
+    }
+    return result
+}
+
+fun quoteForBuildConfig(raw: String?): String {
+    val escaped = (raw ?: "")
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "")
+        .replace("\r", "")
+    return "\"$escaped\""
+}
+
+val rootDotEnv = loadRootDotEnv()
+
 android {
     namespace = "com.mnemo.app"
     compileSdk = 35
@@ -27,11 +59,31 @@ android {
             dimension = "mode"
             applicationIdSuffix = ".offline"
             buildConfigField("boolean", "IS_HYBRID_FLAVOR", "false")
+            buildConfigField("String", "ELEVENLABS_API_KEY", "\"\"")
+            buildConfigField("String", "ELEVENLABS_AGENT_ID", "\"\"")
+            buildConfigField("String", "ELEVENLABS_VOICE_ID", "\"\"")
+            buildConfigField("String", "ELEVENLABS_PROXY_URL", "\"\"")
+            buildConfigField("String", "ELEVENLABS_PROXY_TOKEN", "\"\"")
+            buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"\"")
         }
         create("hybrid") {
             dimension = "mode"
             applicationIdSuffix = ".hybrid"
             buildConfigField("boolean", "IS_HYBRID_FLAVOR", "true")
+            buildConfigField("String", "ELEVENLABS_API_KEY", quoteForBuildConfig(rootDotEnv["ELEVENLABS_API_KEY"]))
+            buildConfigField(
+                "String",
+                "ELEVENLABS_AGENT_ID",
+                quoteForBuildConfig(rootDotEnv["ELEVENLABS_AGENT_ID"]?.ifBlank { null } ?: "agent_2701m8r6p4gae8xa1ksabq0nnktd")
+            )
+            buildConfigField(
+                "String",
+                "ELEVENLABS_VOICE_ID",
+                quoteForBuildConfig(rootDotEnv["ELEVENLABS_VOICE_ID"]?.ifBlank { null } ?: "cjVigY5qzO86Huf0OWal")
+            )
+            buildConfigField("String", "ELEVENLABS_PROXY_URL", quoteForBuildConfig(rootDotEnv["ELEVENLABS_PROXY_URL"]))
+            buildConfigField("String", "ELEVENLABS_PROXY_TOKEN", quoteForBuildConfig(rootDotEnv["ELEVENLABS_PROXY_TOKEN"]))
+            buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", quoteForBuildConfig(rootDotEnv["GOOGLE_OAUTH_CLIENT_ID"]))
         }
     }
 

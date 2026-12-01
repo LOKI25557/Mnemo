@@ -437,10 +437,10 @@ class AppContainer(val context: Context) {
             register(UpcomingEventsTool(calendarConnector, relativeDateParser))
             register(CreateCalendarEventTool(calendarConnector))
             register(OpenAppTool(installedAppsConnector))
-            register(SearchMessagesTool(notificationsConnector, relativeDateParser))
+            register(SearchMessagesTool(notificationsConnector, relativeDateParser, memoryRepository))
             register(SearchEmailsTool(emailConnector, relativeDateParser))
             register(FindPhotosTool(mediaConnector, relativeDateParser))
-            register(FindFilesTool(filesConnector))
+            register(FindFilesTool(filesConnector, memoryRepository))
         }
     }
 

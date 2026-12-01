@@ -41,7 +41,10 @@ class MnemoViewModelFactory(
                     privateVaultRepository = container.privateVaultRepository,
                     vaultLockManager = container.vaultLockManager,
                     biometricAuthManager = container.biometricAuthManager,
-                    privacyShield = container.privacyShield
+                    privacyShield = container.privacyShield,
+                    notificationsConnector = container.notificationsConnector,
+                    callLogConnector = container.callLogConnector,
+                    mediaConnector = container.mediaConnector
                 ) as T
             }
             modelClass.isAssignableFrom(HomeViewModel::class.java) -> {

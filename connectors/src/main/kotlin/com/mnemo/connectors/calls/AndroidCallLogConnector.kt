@@ -79,7 +79,7 @@ class AndroidCallLogConnector(
             CallLog.Calls.DURATION
         )
 
-        val sortOrder = "${CallLog.Calls.DATE} DESC LIMIT $limit"
+        val sortOrder = "${CallLog.Calls.DATE} DESC"
 
         try {
             val cursor = context.contentResolver.query(
@@ -98,7 +98,7 @@ class AndroidCallLogConnector(
                 val dateIdx = it.getColumnIndex(CallLog.Calls.DATE)
                 val durIdx = it.getColumnIndex(CallLog.Calls.DURATION)
 
-                while (it.moveToNext()) {
+                while (it.moveToNext() && calls.size < limit) {
                     val id = if (idIdx >= 0) it.getString(idIdx) ?: "" else ""
                     val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "" else ""
                     val number = if (numberIdx >= 0) it.getString(numberIdx) ?: "" else ""

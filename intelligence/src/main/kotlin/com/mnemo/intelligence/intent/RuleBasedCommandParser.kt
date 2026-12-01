@@ -32,9 +32,11 @@ class RuleBasedCommandParser {
         }
 
         // 2. Call history & Missed calls
-        if (lower.contains("missed call") || lower.contains("call history") || lower.contains("who called") ||
-            lower.contains("recent calls") || lower.contains("last spoke to") || lower.contains("last call with") ||
-            (lower.contains("when") && lower.contains("call")) || (lower.contains("when") && lower.contains("spoke"))) {
+        if (lower.contains("missed call") || lower.contains("call history") || lower.contains("call log") ||
+            lower.contains("who called") || lower.contains("recent call") || lower.contains("last spoke to") ||
+            lower.contains("last call with") || lower.contains("my calls") || lower.contains("show calls") ||
+            lower.contains("fetch calls") || (lower.contains("when") && lower.contains("call")) ||
+            (lower.contains("when") && lower.contains("spoke"))) {
             val contactName = extractCallTarget(lower)
             val isMissed = lower.contains("missed")
             val args = buildMap {
@@ -66,12 +68,12 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 2c. Photos / Gallery Albums: "Show Goa photos", "Find photos from last month", "Pictures of Mom"
+        // 2c. Photos / Gallery Albums: "Show Goa photos", "Fetch my photos", "Find photos from last month"
         if (lower.contains("photo") || lower.contains("picture") || lower.contains("album") ||
-            lower.contains("gallery") || lower.contains("screenshot")) {
+            lower.contains("gallery") || lower.contains("screenshot") || lower.contains("pics")) {
             val cleaned = lower
-                .replace(Regex("""^(?:show|find|open|get|search)\s+(?:me\s+)?(?:my\s+)?"""), "")
-                .replace(Regex("""\b(?:photos?|pictures?|albums?|gallery|images?)\b"""), "")
+                .replace(Regex("""^(?:show|find|open|get|fetch|give|search|see|view)\s+(?:me\s+)?(?:my\s+)?"""), "")
+                .replace(Regex("""\b(?:photos?|pictures?|pics?|albums?|gallery|images?|videos?|recent|latest|all)\b"""), "")
                 .replace(Regex("""\b(?:from|in|of|the)\b"""), " ")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
@@ -121,9 +123,9 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 5. Messages & Notifications: "What did Rahul message me?", "What notifications did I receive today?", "Messages from last month"
+        // 5. Messages, WhatsApp & Notifications: "What did Rahul message me?", "Show notifications under messages", "WhatsApp texts"
         if (lower.contains("message") || lower.contains("text from") || lower.contains("chat") ||
-            lower.contains("notification") || lower.contains("mentioned")) {
+            lower.contains("notification") || lower.contains("mentioned") || lower.contains("whatsapp")) {
             val sender = extractMessageSender(lower)
             val keyword = extractMessageKeyword(lower)
             val queryTarget = sender ?: keyword ?: ""
@@ -159,8 +161,23 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 7. Files: "Find the PDF containing assignment details", "Find my downloaded PDF files"
-        if (lower.contains("file") || lower.contains("pdf") || lower.contains("document") || lower.contains("download")) {
+        // 6b. Direct Phone Call placement checked BEFORE Files so "call mom" / "dial rahul" never hits file search
+        if (isDirectCallCommand(lower)) {
+            val callTarget = extractDirectCallTarget(lower)
+            if (!callTarget.isNullOrBlank()) {
+                return AssistantCommand(
+                    rawQuery = rawQuery,
+                    intent = AssistantIntent.CALL_CONTACT,
+                    arguments = mapOf("query" to callTarget),
+                    confidenceScore = 0.96f,
+                    entities = listOf(EntityMatch(name = "person_name", value = callTarget, confidence = 0.96f))
+                )
+            }
+        }
+
+        // 7. Files & Imported Folders: "Find the PDF containing assignment details", "Show imported documents", "Imported folders"
+        if (lower.contains("file") || lower.contains("pdf") || lower.contains("document") ||
+            lower.contains("folder") || lower.contains("download")) {
             val ext = if (lower.contains("pdf")) "pdf" else null
             val cleanQuery = lower
                 .removePrefix("find")
@@ -182,20 +199,6 @@ class RuleBasedCommandParser {
                 confidenceScore = 0.90f,
                 entities = if (ext != null) listOf(EntityMatch("extension", ext, 0.95f)) else emptyList()
             )
-        }
-
-        // 7b. Direct Phone Call placement: "Call Dadu", "Dial Rahul", "Ring Mom", "Phone Dadu please"
-        if (isDirectCallCommand(lower)) {
-            val callTarget = extractDirectCallTarget(lower)
-            if (!callTarget.isNullOrBlank()) {
-                return AssistantCommand(
-                    rawQuery = rawQuery,
-                    intent = AssistantIntent.CALL_CONTACT,
-                    arguments = mapOf("query" to callTarget),
-                    confidenceScore = 0.96f,
-                    entities = listOf(EntityMatch(name = "person_name", value = callTarget, confidence = 0.96f))
-                )
-            }
         }
 
         // 7c. Birthday retrieval queries: "When is Mom's birthday?", "Upcoming birthdays"

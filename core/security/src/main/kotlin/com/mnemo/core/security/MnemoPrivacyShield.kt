@@ -212,13 +212,19 @@ class MnemoPrivacyShield(
             reasons += "Marked private by user"
         }
 
-        // Personal PII contextual check (phone/email or contextual financial/health clues)
+        // Personal contact/phone/email inside ordinary user notes, files, or messages stays non-cloud local
+        // unless flagged confidential; genuine confidential sources/data still go strictly to Private Vault.
         if (!isConfidential && (emailRegex.containsMatchIn(combined) || phoneRegex.containsMatchIn(combined))) {
             signals += ClassificationSignal.CONTEXTUAL
-            reasons += "Contains personal phone number or email address"
+            reasons += "Contains personal phone number or email address (local-only, never cloud)"
+            val targetAction = if (sourceType == DataSourceType.FILE || sourceType == DataSourceType.MESSAGE) {
+                PrivacyAction.STORE_TEMPORARY_LOCAL
+            } else {
+                PrivacyAction.STORE_PRIVATE_VAULT
+            }
             return PrivacyEvaluationResult(
                 sensitivityLevel = SensitivityLevel.GENERAL_PRIVATE,
-                action = PrivacyAction.STORE_PRIVATE_VAULT,
+                action = targetAction,
                 reasons = reasons.distinct(),
                 matchedSignals = signals,
                 containsCriticalSecret = false,

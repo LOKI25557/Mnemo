@@ -299,6 +299,27 @@ fun DataSourcesScreen(
                                 ) {
                                     Text("Open Notification Access Settings")
                                 }
+                            } else if (desc.id == "gallery_media") {
+                                OutlinedButton(
+                                    onClick = {
+                                        val galleryPerms = when {
+                                            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                                                android.Manifest.permission.READ_MEDIA_IMAGES,
+                                                android.Manifest.permission.READ_MEDIA_VIDEO,
+                                                android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                                            )
+                                            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                                                android.Manifest.permission.READ_MEDIA_IMAGES,
+                                                android.Manifest.permission.READ_MEDIA_VIDEO
+                                            )
+                                            else -> arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                                        }
+                                        runtimePermissionLauncher.launch(galleryPerms)
+                                    },
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text("Grant Gallery Access")
+                                }
                             } else if (androidPerms.isNotEmpty()) {
                                 OutlinedButton(
                                     onClick = {

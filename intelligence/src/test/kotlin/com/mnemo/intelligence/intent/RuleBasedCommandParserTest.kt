@@ -140,6 +140,22 @@ class RuleBasedCommandParserTest {
     }
 
     @Test
+    fun testRegressionVoiceAndMediaIntents() {
+        val callMom = parser.parse("call mom")
+        assertEquals(AssistantIntent.CALL_CONTACT, callMom.intent)
+        assertEquals("Mom", callMom.arguments["query"])
+
+        val fetchPhotos = parser.parse("fetch recent photos")
+        assertEquals(AssistantIntent.FIND_PHOTOS, fetchPhotos.intent)
+
+        val whatsappMsgs = parser.parse("show whatsapp messages")
+        assertEquals(AssistantIntent.SEARCH_MESSAGES, whatsappMsgs.intent)
+
+        val recentCalls = parser.parse("recent call history")
+        assertEquals(AssistantIntent.SHOW_CALL_HISTORY, recentCalls.intent)
+    }
+
+    @Test
     fun testBlankQueryFallback() {
         val cmd = parser.parse("   ")
         assertEquals(AssistantIntent.UNKNOWN, cmd.intent)

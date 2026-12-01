@@ -91,9 +91,10 @@ class AndroidContactsConnector(
             }
         }.sortedWith(compareByDescending<ScoredContact> { it.score }.thenBy { it.contact.name })
 
-        val topContacts = scoredContacts.take(10).map { it.contact }
+        val topScored = scoredContacts.take(10)
+        val topContacts = topScored.map { it.contact }
         populateEmailsForContacts(topContacts)
-        return topContacts.map { it.toMemoryItem() }
+        return topScored.map { scored -> scored.contact.toMemoryItem(scored.score) }
     }
 
     override suspend fun getContactById(id: String): MemoryItem? {
@@ -146,7 +147,7 @@ class AndroidContactsConnector(
                 val labelIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LABEL)
 
                 var rowCount = 0
-                while (it.moveToNext() && rowCount < 800) {
+                while (it.moveToNext() && rowCount < 5000) {
                     rowCount++
                     val id = if (idIdx >= 0) it.getString(idIdx) ?: "" else ""
                     val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Unknown" else "Unknown"
@@ -255,7 +256,7 @@ class AndroidContactsConnector(
         val rawNumbers: MutableList<String> = mutableListOf(),
         val emails: MutableList<String> = mutableListOf()
     ) {
-        fun toMemoryItem(): MemoryItem {
+        fun toMemoryItem(matchScore: Float? = null): MemoryItem {
             val contentDetails = buildString {
                 if (phoneNumbers.isNotEmpty()) {
                     append("Phone: ")
@@ -279,7 +280,10 @@ class AndroidContactsConnector(
                 personName = name,
                 sourceUri = "content://contacts/people/$id",
                 metadata = buildMap {
-                    rawNumbers.firstOrNull()?.let { put("primaryPhone", it) }
+                    rawNumbers.firstOrNull()?.let {
+                        put("primaryPhone", it)
+                        put("primary_phone", it)
+                    }
                     if (rawNumbers.isNotEmpty()) {
                         put("phoneCount", rawNumbers.size.toString())
                         put("allPhones", rawNumbers.joinToString("|"))
@@ -287,6 +291,9 @@ class AndroidContactsConnector(
                     }
                     if (emails.isNotEmpty()) {
                         put("primaryEmail", emails.first())
+                    }
+                    if (matchScore != null) {
+                        put("matchScore", String.format(Locale.US, "%.3f", matchScore))
                     }
                     put("contactId", id)
                 }

@@ -16,6 +16,9 @@ import com.mnemo.app.background.ingestion.SharedImportCoordinator
 import com.mnemo.app.background.ingestion.WhatsAppArchiveManager
 import com.mnemo.core.model.DataSourceType
 import com.mnemo.core.model.MemoryItem
+import com.mnemo.core.model.connector.CallLogConnector
+import com.mnemo.core.model.connector.MediaConnector
+import com.mnemo.core.model.connector.NotificationsConnector
 import com.mnemo.core.model.repository.EmbeddingRepository
 import com.mnemo.core.model.repository.MemoryRepository
 import com.mnemo.intelligence.semantic.EmbeddingIndexManager
@@ -38,7 +41,10 @@ class MemoriesViewModel(
     private val privateVaultRepository: PrivateVaultRepository? = null,
     private val vaultLockManager: VaultLockManager? = null,
     private val biometricAuthManager: BiometricAuthManager? = null,
-    private val privacyShield: MnemoPrivacyShield = MnemoPrivacyShield()
+    private val privacyShield: MnemoPrivacyShield = MnemoPrivacyShield(),
+    private val notificationsConnector: NotificationsConnector? = null,
+    private val callLogConnector: CallLogConnector? = null,
+    private val mediaConnector: MediaConnector? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MemoriesUiState())
@@ -137,14 +143,63 @@ class MemoriesViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             try {
-                val results = when {
-                    query.isNotBlank() -> {
-                        memoryRepository.search(query.trim(), limit = 80).let { found ->
+                val trimmedQuery = query.trim()
+                val repoResults = when {
+                    trimmedQuery.isNotBlank() -> {
+                        memoryRepository.search(trimmedQuery, limit = 80).let { found ->
                             if (filter != null) found.filter { it.sourceType == filter } else found
                         }
                     }
                     filter != null -> memoryRepository.getBySource(filter, limit = 80)
                     else -> memoryRepository.search("", limit = 80)
+                }
+
+                val hasLiveConnectors = notificationsConnector != null || callLogConnector != null || mediaConnector != null
+                val results = if (!hasLiveConnectors) {
+                    repoResults
+                } else {
+                    val liveConnectorResults = withContext(Dispatchers.IO) {
+                        val collected = mutableListOf<MemoryItem>()
+                        if (filter == null || filter == DataSourceType.MESSAGE) {
+                            runCatching {
+                                if (notificationsConnector?.hasPermission() == true) {
+                                    collected += if (trimmedQuery.isNotBlank()) {
+                                        notificationsConnector.searchMessages(trimmedQuery)
+                                    } else {
+                                        notificationsConnector.getRecentMessages(40)
+                                    }
+                                }
+                            }
+                        }
+                        if (filter == DataSourceType.CALL_LOG) {
+                            runCatching {
+                                if (callLogConnector?.hasPermission() == true) {
+                                    collected += if (trimmedQuery.isNotBlank()) {
+                                        callLogConnector.getCallsForContact(trimmedQuery, 30)
+                                    } else {
+                                        callLogConnector.getRecentCalls(30)
+                                    }
+                                }
+                            }
+                        }
+                        if (filter == DataSourceType.PHOTO_ALBUM) {
+                            runCatching {
+                                if (mediaConnector?.hasPermission() == true) {
+                                    collected += mediaConnector.searchMedia(
+                                        query = trimmedQuery,
+                                        startTimeMs = null,
+                                        endTimeMs = null,
+                                        limit = 30
+                                    )
+                                }
+                            }
+                        }
+                        collected
+                    }
+                    (repoResults + liveConnectorResults)
+                        .distinctBy { it.id }
+                        .sortedByDescending { it.timestamp }
+                        .take(100)
                 }
                 _uiState.update { it.copy(memories = results, isLoading = false) }
             } catch (e: Exception) {

@@ -68,42 +68,68 @@ class FindContactTool(
             )
         }
 
-        // Multiple results: evaluate similarity and check for ambiguity
-        val fuzzyResults = fuzzyMatchEngine.matchAndRankMultiField(
-            query = query,
-            items = items,
-            minScoreThreshold = 0.35f,
-            fieldSelectors = mapOf(
-                "name" to { it.title },
-                "details" to { it.content }
-            )
-        )
+        // Multiple results: evaluate similarity using connector score first, then fuzzy matching
+        val connectorScored = items.mapNotNull { item ->
+            item.metadata["matchScore"]?.toFloatOrNull()?.let { s -> item to s }
+        }.sortedByDescending { it.second }
 
-        val isAmbiguous = fuzzyMatchEngine.isAmbiguous(fuzzyResults, ambiguityMargin = 0.08f)
+        val rankedItems = if (connectorScored.isNotEmpty()) {
+            connectorScored.map { it.first }
+        } else {
+            fuzzyMatchEngine.matchAndRankMultiField(
+                query = query,
+                items = items,
+                minScoreThreshold = 0.35f,
+                fieldSelectors = mapOf(
+                    "name" to { it.title },
+                    "details" to { it.content }
+                )
+            ).map { it.item }.ifEmpty { items }
+        }
+
+        val isAmbiguous = if (connectorScored.size >= 2) {
+            (connectorScored[0].second - connectorScored[1].second) < 0.06f && connectorScored[1].second >= 0.78f
+        } else {
+            val fuzzyResults = fuzzyMatchEngine.matchAndRankMultiField(
+                query = query,
+                items = items,
+                minScoreThreshold = 0.35f,
+                fieldSelectors = mapOf("name" to { it.title }, "details" to { it.content })
+            )
+            fuzzyMatchEngine.isAmbiguous(fuzzyResults, ambiguityMargin = 0.08f)
+        }
 
         return if (isAmbiguous) {
-            val options = items.take(4).mapIndexed { idx, item ->
+            val options = rankedItems.take(4).mapIndexed { idx, item ->
                 "${idx + 1}. ${item.title}\n   ${item.content}"
             }.joinToString("\n\n")
 
             AssistantResult.confirmationRequired(
                 message = "I found multiple contacts matching '$query'. Which one did you mean?\n\n$options",
                 sources = sources,
-                data = items
+                data = rankedItems
             )
         } else {
-            val message = buildString {
-                append("Found ${items.size} matching contacts for '$query':\n\n")
-                items.take(4).forEachIndexed { index, item ->
-                    append("${index + 1}. ${item.title}\n   ${item.content}\n\n")
-                }
-            }.trim()
-
-            AssistantResult.success(
-                message = message,
-                sources = sources,
-                data = items
-            )
+            val top = rankedItems.first()
+            if (rankedItems.size == 1 || (connectorScored.size >= 2 && connectorScored[0].second >= 0.90f && (connectorScored[0].second - connectorScored[1].second) >= 0.06f)) {
+                AssistantResult.success(
+                    message = "Found ${top.title}:\n${top.content}",
+                    sources = sources.take(1),
+                    data = listOf(top)
+                )
+            } else {
+                val message = buildString {
+                    append("Found ${rankedItems.size} matching contacts for '$query':\n\n")
+                    rankedItems.take(4).forEachIndexed { index, item ->
+                        append("${index + 1}. ${item.title}\n   ${item.content}\n\n")
+                    }
+                }.trim()
+                AssistantResult.success(
+                    message = message,
+                    sources = sources,
+                    data = rankedItems
+                )
+            }
         }
     }
 }

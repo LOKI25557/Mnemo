@@ -94,12 +94,12 @@ class ElevenLabsSttManager(
                     _audioLevel.value = normalized
 
                     val now = System.currentTimeMillis()
-                    if (normalized > 0.14f) {
+                    if (normalized > 0.05f) {
                         heardVoice = true
                         lastVoiceMs = now
                     }
-                    if (heardVoice && now - lastVoiceMs > 2200L) break
-                    if (!heardVoice && now - startMs > 7000L) break
+                    if (heardVoice && now - lastVoiceMs > 1600L) break
+                    if (!heardVoice && now - startMs > 6500L) break
                     if (now - startMs > 18_000L) break
                 }
             }
@@ -112,7 +112,7 @@ class ElevenLabsSttManager(
         }
 
         val pcmBytes = pcmOut.toByteArray()
-        if (pcmBytes.isNotEmpty() && heardVoice) {
+        if (pcmBytes.size >= 8_000) {
             val wavBytes = wrapPcmAsWav(pcmBytes, sampleRate)
             val transcript = apiClient.transcribeSpeechWav(wavBytes)
             if (transcript.isNotBlank()) {

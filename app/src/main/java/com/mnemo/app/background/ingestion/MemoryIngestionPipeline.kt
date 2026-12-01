@@ -189,19 +189,9 @@ class MemoryIngestionPipeline(
             }
         }
 
-        // 4. Re-check SAF document URIs and remove revoked/inaccessible items
+        // 4. Keep extracted SAF docs intact even if temporary provider grants expire; only track health
         val androidFiles = filesConnector as? AndroidFilesConnector
         if (androidFiles != null && context != null) {
-            val safItems = memoryRepository.getBySource(DataSourceType.FILE, limit = 1000)
-                .filter { it.sourceUri.startsWith("content://") && it.id.startsWith("saf_doc_") }
-            for (doc in safItems) {
-                if (!androidFiles.isUriAccessible(doc.sourceUri)) {
-                    if (memoryRepository.deleteById(doc.id)) {
-                        embeddingRepository?.deleteByMemoryId(doc.id)
-                        prunedFiles++
-                    }
-                }
-            }
             updateConnectorSyncState("files", enabled = true, now = now)
             syncedSources.add("files")
         }

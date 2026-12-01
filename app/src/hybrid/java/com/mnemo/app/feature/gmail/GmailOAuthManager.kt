@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Base64
+import com.mnemo.app.BuildConfig
 import com.mnemo.core.model.connector.EmailAuthState
 import com.mnemo.core.model.connector.GmailSetupStatus
 import com.mnemo.core.model.security.KeyStoreProvider
@@ -46,7 +47,10 @@ class GmailOAuthManager(
     private val _status = MutableStateFlow(buildInitialStatus())
     val status: StateFlow<GmailSetupStatus> = _status.asStateFlow()
 
-    fun getClientId(): String = (prefs.getString(KEY_CLIENT_ID, "") ?: "").trim()
+    fun getClientId(): String {
+        val saved = (prefs.getString(KEY_CLIENT_ID, "") ?: "").trim()
+        return saved.ifBlank { BuildConfig.GOOGLE_OAUTH_CLIENT_ID.trim() }
+    }
 
     fun saveClientId(clientId: String) {
         prefs.edit().putString(KEY_CLIENT_ID, clientId.trim()).apply()

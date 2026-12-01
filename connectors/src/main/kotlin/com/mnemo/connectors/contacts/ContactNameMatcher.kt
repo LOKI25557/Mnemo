@@ -134,7 +134,7 @@ object ContactNameMatcher {
 
         // 2. Prefix / Suffix / Substring match
         if (nJoined.startsWith(qJoined) || nJoined.endsWith(qJoined)) return 0.93f
-        if (nCompact.contains(qTrimS) && qTrimS.length >= 3) return 0.88f
+        if (nCompact.contains(qTrimS) && qTrimS.length >= 4) return 0.88f
 
         // 3. Token-level exact, possessive, prefix, elongation & phonetic comparisons
         var bestScore = 0f
@@ -151,26 +151,30 @@ object ContactNameMatcher {
                 if (nTokCollapsed == qTokCollapsed && qTokCollapsed.length >= 2) {
                     bestScore = max(bestScore, 0.93f)
                 }
-                if (nTok.startsWith(qBase) || qBase.startsWith(nTok)) {
+                if ((nTok.startsWith(qBase) && qBase.length >= 3) || (qBase.startsWith(nTok) && nTok.length >= 3)) {
                     bestScore = max(bestScore, 0.88f)
                 }
-                if (nTok.contains(qBase) && qBase.length >= 3) {
+                if (nTok.contains(qBase) && qBase.length >= 4) {
                     bestScore = max(bestScore, 0.84f)
                 }
-                if (qPhon.isNotEmpty() && nPhon.isNotEmpty() && qPhon == nPhon && qBase.length >= 3) {
+                if (qPhon.isNotEmpty() && nPhon.isNotEmpty() && qPhon == nPhon && qBase.length >= 4) {
                     bestScore = max(bestScore, 0.85f)
                 }
 
-                // Typo tolerance via Levenshtein
+                // Typo tolerance via Levenshtein (guard short <=3-char names like "mom" vs "tom")
                 val dist = levenshtein(qTokCollapsed, nTokCollapsed)
                 val maxL = max(qTokCollapsed.length, nTokCollapsed.length)
                 if (maxL > 0) {
                     val sim = 1.0f - (dist.toFloat() / maxL)
-                    if (dist <= 1 && maxL >= 3) {
+                    if (qTokCollapsed.length <= 3 && nTokCollapsed.length <= 3) {
+                        if (qPhon == nPhon && qTokCollapsed.firstOrNull() == nTokCollapsed.firstOrNull()) {
+                            bestScore = max(bestScore, 0.72f)
+                        }
+                    } else if (dist <= 1 && maxL >= 4) {
                         bestScore = max(bestScore, 0.82f)
                     } else if (dist <= 2 && maxL >= 5) {
                         bestScore = max(bestScore, 0.72f)
-                    } else {
+                    } else if (maxL >= 4) {
                         bestScore = max(bestScore, sim * 0.85f)
                     }
                 }

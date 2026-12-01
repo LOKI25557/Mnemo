@@ -31,15 +31,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mnemo.app.BuildConfig
-import com.mnemo.app.ui.theme.LavenderPastel
-import com.mnemo.app.ui.theme.ObsidianBorder
-import com.mnemo.app.ui.theme.ObsidianSurface
-import com.mnemo.app.ui.theme.VioletPrimary
 
 @Composable
 fun SettingsScreen(
@@ -65,21 +60,30 @@ fun SettingsScreen(
                 )
                 Text(
                     text = if (BuildConfig.IS_HYBRID_FLAVOR) {
-                        "Mnemo Hybrid · Offline Vault + Optional ElevenLabs"
+                        "Mnemo Hybrid · ElevenLabs Priority + Encrypted Vault"
                     } else {
                         "Mnemo Offline · Strictly On-Device"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = LavenderPastel
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
+        }
+
+        item {
+            Text(
+                text = "DATA & VOICE PIPELINE",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
         item {
             SettingsNavBentoCard(
                 icon = Icons.Default.Hub,
                 title = "Data Sources & Connectors",
-                subtitle = "Contacts, Calendar, Calls, Notifications, SAF Docs & Cloud Status",
+                subtitle = "Contacts, Calendar, Calls, Gallery, Notifications & SAF Docs",
                 onClick = onNavigateToDataSources
             )
         }
@@ -88,17 +92,8 @@ fun SettingsScreen(
             SettingsNavBentoCard(
                 icon = Icons.Default.GraphicEq,
                 title = "Voice & ElevenLabs Agent",
-                subtitle = "Offline Vosk/TTS, Eric Voice, ConvAI Live Agent & Proxy Config",
+                subtitle = "ElevenLabs priority, offline Vosk/TTS fallback & ConvAI settings",
                 onClick = onNavigateToVoiceSettings
-            )
-        }
-
-        item {
-            SettingsNavBentoCard(
-                icon = Icons.Default.Shield,
-                title = "Privacy & Encryption Center",
-                subtitle = "SQLCipher Verification, Biometric Lock, Audit Log & Secure Wipe",
-                onClick = onNavigateToPrivacyCenter
             )
         }
 
@@ -106,16 +101,34 @@ fun SettingsScreen(
             SettingsNavBentoCard(
                 icon = Icons.Default.Mic,
                 title = "Voice Studio & STT Lab",
-                subtitle = "Test Vosk model loading, live speech recognition, and offline TTS",
+                subtitle = "Test live microphone speech recognition and voice output",
                 onClick = onNavigateToVoiceStudio
+            )
+        }
+
+        item {
+            Text(
+                text = "PRIVACY & SYSTEM HEALTH",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        item {
+            SettingsNavBentoCard(
+                icon = Icons.Default.Shield,
+                title = "Privacy, Vault & Retention",
+                subtitle = "Dual memory metrics, Biometric lock, FLAG_SECURE, Audit & Wipe",
+                onClick = onNavigateToPrivacyCenter
             )
         }
 
         item {
             SettingsNavBentoCard(
                 icon = Icons.Default.Security,
-                title = "Hardware & System Diagnostics",
-                subtitle = "Database file inspection, RAM/storage SLM check & Keystore probe",
+                title = "System Diagnostics & Health",
+                subtitle = "Database ciphertext inspection, Keystore probe, RAM & Speech status",
                 onClick = onNavigateToDiagnostics
             )
         }
@@ -124,8 +137,8 @@ fun SettingsScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = ObsidianSurface,
-                border = BorderStroke(1.dp, ObsidianBorder),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -153,7 +166,7 @@ fun SettingsScreen(
                     Text(
                         text = "Replay Onboarding Welcome",
                         style = MaterialTheme.typography.labelMedium,
-                        color = LavenderPastel,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .clickable { onReplayOnboarding() }
                             .padding(vertical = 4.dp)
@@ -176,8 +189,8 @@ private fun SettingsNavBentoCard(
             .fillMaxWidth()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(24.dp),
-        color = ObsidianSurface,
-        border = BorderStroke(1.dp, ObsidianBorder)
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -185,14 +198,14 @@ private fun SettingsNavBentoCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = VioletPrimary.copy(alpha = 0.16f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                 modifier = Modifier.size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = LavenderPastel,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -209,7 +222,7 @@ private fun SettingsNavBentoCard(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = null,
-                tint = Color.Gray,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )
         }

@@ -162,11 +162,19 @@ class VoskSpeechRecognizer(
                         val receivedSpeech = hasReceivedSpeech.get()
 
                         if (elapsedTotal >= maxListenDurationMs) {
+                            val tail = extractHypothesisText(runCatching { activeRecognizer?.finalResult }.getOrNull(), isPartial = false)
+                            if (tail.isNotBlank()) {
+                                trySend(SpeechTranscriptEvent(tail, isFinal = true))
+                            }
                             stopActiveSessionInternal()
                             channel.close()
                             break
                         }
                         if (receivedSpeech && elapsedSinceSpeech >= silenceTimeoutMs) {
+                            val tail = extractHypothesisText(runCatching { activeRecognizer?.finalResult }.getOrNull(), isPartial = false)
+                            if (tail.isNotBlank()) {
+                                trySend(SpeechTranscriptEvent(tail, isFinal = true))
+                            }
                             stopActiveSessionInternal()
                             channel.close()
                             break
@@ -271,8 +279,8 @@ class VoskSpeechRecognizer(
     fun isListening(): Boolean = isCurrentlyListening
 
     companion object {
-        const val DEFAULT_SILENCE_TIMEOUT_MS = 3500L
-        const val DEFAULT_NO_SPEECH_TIMEOUT_MS = 9000L
+        const val DEFAULT_SILENCE_TIMEOUT_MS = 2200L
+        const val DEFAULT_NO_SPEECH_TIMEOUT_MS = 7500L
         const val DEFAULT_MAX_LISTEN_DURATION_MS = 30_000L
     }
 }

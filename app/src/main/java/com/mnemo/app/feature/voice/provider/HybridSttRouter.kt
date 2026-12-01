@@ -37,14 +37,23 @@ class HybridSttRouter(
 
         if (cloudRecognizer != null && decision is PrivacyDecision.Allowed && cloudRecognizer.isAvailable()) {
             return flow {
+                var emitted = false
                 try {
                     cloudRecognizer.startListening().collect { text ->
-                        emit(SpeechTranscriptEvent(text = text, isFinal = true))
+                        if (text.isNotBlank()) {
+                            emitted = true
+                            emit(SpeechTranscriptEvent(text = text, isFinal = true))
+                        }
+                    }
+                    if (!emitted) {
+                        emitAll(offlineEventsFlow())
                     }
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Exception) {
-                    emitAll(offlineEventsFlow())
+                    if (!emitted) {
+                        emitAll(offlineEventsFlow())
+                    }
                 }
             }
         }

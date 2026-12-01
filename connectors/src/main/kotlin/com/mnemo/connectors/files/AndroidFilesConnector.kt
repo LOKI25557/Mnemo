@@ -71,7 +71,7 @@ class AndroidFilesConnector(
                 projection,
                 selection,
                 args,
-                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC LIMIT 40"
+                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
             )
 
             cursor?.use {
@@ -81,7 +81,7 @@ class AndroidFilesConnector(
                 val dateIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
                 val mimeIdx = it.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)
 
-                while (it.moveToNext()) {
+                while (it.moveToNext() && results.size < 40) {
                     val id = if (idIdx >= 0) it.getLong(idIdx) else 0L
                     val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Document" else "Document"
                     val size = if (sizeIdx >= 0) it.getLong(sizeIdx) else 0L
@@ -337,7 +337,7 @@ class AndroidFilesConnector(
                         val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                         val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
                         if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
-                            name = cursor.getString(nameIdx)
+                            name = cursor.getString(nameIdx) ?: name
                         }
                         if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
                             size = cursor.getLong(sizeIdx)
@@ -345,7 +345,7 @@ class AndroidFilesConnector(
                     }
                 }
         } catch (_: Exception) {
-            return null
+            // Fall back to URI segment/default metadata instead of aborting import
         }
         return OpenableDocMeta(displayName = name, mimeType = mime, sizeBytes = size)
     }

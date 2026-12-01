@@ -46,11 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.mnemo.app.ui.components.ObsidianCircleIconButton
 import com.mnemo.app.ui.theme.Emerald500
-import com.mnemo.app.ui.theme.LavenderPastel
-import com.mnemo.app.ui.theme.ObsidianBorder
-import com.mnemo.app.ui.theme.ObsidianSurface
 import com.mnemo.app.ui.theme.Rose500
-import com.mnemo.app.ui.theme.VioletHero
 import com.mnemo.core.model.DataSourceType
 import androidx.compose.material3.LinearProgressIndicator
 import com.mnemo.core.security.VaultLockState
@@ -73,6 +69,7 @@ fun PrivacyCenterScreen(
     onRevokeCloudVoiceConsent: () -> Unit,
     onWipeAllMemory: () -> Unit,
     onClearBanner: () -> Unit,
+    onNavigateToDiagnostics: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val activity = LocalContext.current as? FragmentActivity
@@ -106,7 +103,7 @@ fun PrivacyCenterScreen(
             }
 
             item {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Privacy &\nEncryption",
                         style = MaterialTheme.typography.displaySmall
@@ -114,8 +111,14 @@ fun PrivacyCenterScreen(
                     Text(
                         text = "Hardware Keystore AES-256 · Zero silent network transmission",
                         style = MaterialTheme.typography.labelSmall,
-                        color = LavenderPastel
+                        color = MaterialTheme.colorScheme.primary
                     )
+                    OutlinedButton(
+                        onClick = onNavigateToDiagnostics,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text("Run System & Hardware Diagnostics")
+                    }
                 }
             }
 
@@ -123,8 +126,8 @@ fun PrivacyCenterScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = ObsidianSurface,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -164,8 +167,8 @@ fun PrivacyCenterScreen(
                 item {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = ObsidianSurface,
-                        border = BorderStroke(1.dp, ObsidianBorder),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -203,8 +206,8 @@ fun PrivacyCenterScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = ObsidianSurface,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -242,8 +245,8 @@ fun PrivacyCenterScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = ObsidianSurface,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -266,7 +269,7 @@ fun PrivacyCenterScreen(
                             Switch(
                                 checked = uiState.isBiometricLockEnabled,
                                 onCheckedChange = { onToggleBiometric(it, activity) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VioletHero)
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MaterialTheme.colorScheme.primary)
                             )
                         }
                         Row(
@@ -285,7 +288,7 @@ fun PrivacyCenterScreen(
                             Switch(
                                 checked = uiState.flagSecureEnabled,
                                 onCheckedChange = onToggleFlagSecure,
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VioletHero)
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MaterialTheme.colorScheme.primary)
                             )
                         }
                         Text("Vault Auto-Lock Inactivity Timeout", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
@@ -322,8 +325,8 @@ fun PrivacyCenterScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = ObsidianSurface,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -357,8 +360,8 @@ fun PrivacyCenterScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = ObsidianSurface,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -452,8 +455,8 @@ fun PrivacyCenterScreen(
                     val ts = SimpleDateFormat("MMM d, HH:mm:ss", Locale.getDefault()).format(Date(rec.timestamp))
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = ObsidianSurface,
-                        border = BorderStroke(1.dp, ObsidianBorder),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
@@ -462,7 +465,7 @@ fun PrivacyCenterScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text("${rec.sourceType.name} · ${rec.action}", fontWeight = FontWeight.SemiBold)
-                                Text(ts, style = MaterialTheme.typography.labelSmall, color = LavenderPastel)
+                                Text(ts, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(

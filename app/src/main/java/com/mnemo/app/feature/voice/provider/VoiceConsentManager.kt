@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.mnemo.app.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,34 +53,69 @@ class VoiceConsentManager(
     private val _cloudActivityLog = MutableStateFlow<List<CloudVoiceActivityRecord>>(emptyList())
     val cloudActivityLog: StateFlow<List<CloudVoiceActivityRecord>> = _cloudActivityLog.asStateFlow()
 
-    private var inMemoryProxyToken: String = prefs?.getString(KEY_PROXY_TOKEN, "") ?: ""
-    private var inMemoryDirectApiKey: String = prefs?.getString(KEY_DIRECT_API_KEY, "") ?: ""
+    private var inMemoryProxyToken: String = loadInitialProxyToken()
+    private var inMemoryDirectApiKey: String = loadInitialDirectApiKey()
+
+    private fun loadInitialProxyToken(): String {
+        val stored = prefs?.getString(KEY_PROXY_TOKEN, "")?.trim().orEmpty()
+        if (stored.isNotBlank()) return stored
+        return if (prefs != null && BuildConfig.IS_HYBRID_FLAVOR) BuildConfig.ELEVENLABS_PROXY_TOKEN.trim() else ""
+    }
+
+    private fun loadInitialDirectApiKey(): String {
+        val stored = prefs?.getString(KEY_DIRECT_API_KEY, "")?.trim().orEmpty()
+        if (stored.isNotBlank()) return stored
+        return if (prefs != null && BuildConfig.IS_HYBRID_FLAVOR) BuildConfig.ELEVENLABS_API_KEY.trim() else ""
+    }
 
     private fun loadInitialState(): VoicePreferencesState {
         val p = prefs ?: return VoicePreferencesState()
-        val modeName = p.getString(KEY_VOICE_MODE, VoiceMode.PRIVATE_OFFLINE.name)
+        val isHybrid = BuildConfig.IS_HYBRID_FLAVOR
+        val defaultMode = if (isHybrid) VoiceMode.ENHANCED_ELEVENLABS else VoiceMode.PRIVATE_OFFLINE
+        val modeName = p.getString(KEY_VOICE_MODE, defaultMode.name)
         val mode = try {
-            VoiceMode.valueOf(modeName ?: VoiceMode.PRIVATE_OFFLINE.name)
+            VoiceMode.valueOf(modeName ?: defaultMode.name)
         } catch (_: Exception) {
-            VoiceMode.PRIVATE_OFFLINE
+            defaultMode
         }
+        val storedProxyUrl = (p.getString(KEY_PROXY_BASE_URL, "") ?: "").trim()
+        val effectiveProxyUrl = storedProxyUrl.ifBlank {
+            if (isHybrid) BuildConfig.ELEVENLABS_PROXY_URL.trim().trimEnd('/') else ""
+        }
+        val storedAgent = (p.getString(KEY_AGENT_ID, "") ?: "").trim()
+        val effectiveAgent = storedAgent.ifBlank {
+            if (isHybrid && BuildConfig.ELEVENLABS_AGENT_ID.isNotBlank()) {
+                BuildConfig.ELEVENLABS_AGENT_ID.trim()
+            } else {
+                ElevenLabsConfig.DEFAULT_AGENT_ID
+            }
+        }
+        val storedVoice = (p.getString(KEY_VOICE_ID, "") ?: "").trim()
+        val effectiveVoice = storedVoice.ifBlank {
+            if (isHybrid && BuildConfig.ELEVENLABS_VOICE_ID.isNotBlank()) {
+                BuildConfig.ELEVENLABS_VOICE_ID.trim()
+            } else {
+                ElevenLabsConfig.DEFAULT_VOICE_ID
+            }
+        }
+        val effectiveProxyToken = loadInitialProxyToken()
+        val effectiveDirectKey = loadInitialDirectApiKey()
+
         return VoicePreferencesState(
             voiceMode = mode,
-            hasCloudTtsConsent = p.getBoolean(KEY_CLOUD_TTS_CONSENT, false),
-            hasCloudSttConsent = p.getBoolean(KEY_CLOUD_STT_CONSENT, false),
-            hasConvAiConsent = p.getBoolean(KEY_CONV_AI_CONSENT, false),
+            hasCloudTtsConsent = p.getBoolean(KEY_CLOUD_TTS_CONSENT, isHybrid),
+            hasCloudSttConsent = p.getBoolean(KEY_CLOUD_STT_CONSENT, isHybrid),
+            hasConvAiConsent = p.getBoolean(KEY_CONV_AI_CONSENT, isHybrid),
             allowSensitiveCloudSpeech = p.getBoolean(KEY_ALLOW_SENSITIVE, false),
             autoFallbackToOffline = p.getBoolean(KEY_AUTO_FALLBACK, true),
             autoSpeakResponses = p.getBoolean(KEY_AUTO_SPEAK, true),
-            selectedVoiceId = p.getString(KEY_VOICE_ID, ElevenLabsConfig.DEFAULT_VOICE_ID)
-                ?: ElevenLabsConfig.DEFAULT_VOICE_ID,
+            selectedVoiceId = effectiveVoice,
             speechSpeed = p.getFloat(KEY_SPEECH_SPEED, 1.0f).coerceIn(0.7f, 1.2f),
-            agentId = p.getString(KEY_AGENT_ID, ElevenLabsConfig.DEFAULT_AGENT_ID)
-                ?: ElevenLabsConfig.DEFAULT_AGENT_ID,
-            usePrivateAgentToken = p.getBoolean(KEY_USE_PRIVATE_TOKEN, false),
-            proxyBaseUrl = p.getString(KEY_PROXY_BASE_URL, "") ?: "",
-            hasProxyAuthToken = !p.getString(KEY_PROXY_TOKEN, "").isNullOrBlank(),
-            hasDirectApiKey = !p.getString(KEY_DIRECT_API_KEY, "").isNullOrBlank()
+            agentId = effectiveAgent,
+            usePrivateAgentToken = p.getBoolean(KEY_USE_PRIVATE_TOKEN, effectiveProxyToken.isNotBlank()),
+            proxyBaseUrl = effectiveProxyUrl,
+            hasProxyAuthToken = effectiveProxyToken.isNotBlank(),
+            hasDirectApiKey = effectiveDirectKey.isNotBlank()
         )
     }
 

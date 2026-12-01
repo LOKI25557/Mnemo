@@ -297,9 +297,13 @@ class AndroidMediaConnector(
 
     companion object {
         private val NOISE_WORDS = setOf(
-            "show", "find", "open", "get", "me", "my", "photos", "photo", "pictures",
-            "picture", "album", "albums", "gallery", "images", "image", "from", "of",
-            "in", "the", "a", "an", "last", "this", "month", "week", "year"
+            "show", "find", "open", "get", "fetch", "give", "see", "view", "look",
+            "me", "my", "our", "all", "recent", "latest", "new", "some", "any",
+            "photos", "photo", "pictures", "picture", "pics", "pic",
+            "album", "albums", "gallery", "images", "image", "videos", "video",
+            "screenshots", "screenshot", "camera",
+            "from", "of", "in", "the", "a", "an", "last", "this", "month", "week", "year",
+            "please", "pls"
         )
     }
 }

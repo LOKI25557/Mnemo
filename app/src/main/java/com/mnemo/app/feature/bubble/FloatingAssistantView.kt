@@ -2,6 +2,7 @@ package com.mnemo.app.feature.bubble
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Email
@@ -41,16 +44,20 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -373,6 +380,45 @@ fun ExpandedAssistantPanel(
                         )
                     }
 
+                    // Actionable Contact / Result Cards inside Bubble Panel (Call + View Contact)
+                    val contactItems = uiState.dataItems.filter { it.sourceType == DataSourceType.CONTACT }.take(4)
+                    if (contactItems.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            contactItems.forEach { contact ->
+                                FloatingContactQuickCard(
+                                    contact = contact,
+                                    onCallClick = { number ->
+                                        runCatching {
+                                            val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(dial)
+                                        }.onFailure {
+                                            Toast.makeText(context, "Unable to open dialer", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    onViewContactClick = {
+                                        runCatching {
+                                            val contactId = contact.metadata["contactId"]
+                                            val uri = if (!contactId.isNullOrBlank()) {
+                                                Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, contactId)
+                                            } else {
+                                                Uri.parse(contact.sourceUri)
+                                            }
+                                            val viewIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(viewIntent)
+                                        }.onFailure {
+                                            Toast.makeText(context, "Cannot open contact", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     // Error Message
                     uiState.error?.let { err ->
                         ErrorResponseCard(error = err)
@@ -608,6 +654,88 @@ private fun AssistantResponseCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 lineHeight = 20.sp
             )
+        }
+    }
+}
+
+@Composable
+private fun FloatingContactQuickCard(
+    contact: com.mnemo.core.model.MemoryItem,
+    onCallClick: (String) -> Unit,
+    onViewContactClick: () -> Unit
+) {
+    val primaryPhone = contact.metadata["primaryPhone"]
+        ?: contact.metadata["primary_phone"]
+        ?: contact.metadata["phone_number"]
+        ?: contact.metadata["allPhones"]?.split("|")?.firstOrNull()?.trim()
+        ?: Regex("""\+?\d[\d\s\-()]{5,}\d""").find(contact.content)?.value?.trim()
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Person,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = contact.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!primaryPhone.isNullOrBlank()) {
+                    Text(
+                        text = primaryPhone,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!primaryPhone.isNullOrBlank()) {
+                    Button(
+                        onClick = { onCallClick(primaryPhone) },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF5271E8),
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Call", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onViewContactClick,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Contacts, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("View Contact", style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
     }
 }

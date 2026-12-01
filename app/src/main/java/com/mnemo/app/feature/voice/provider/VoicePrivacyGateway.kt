@@ -31,8 +31,8 @@ class VoicePrivacyGateway(
         if (!isHybridFlavor) {
             return PrivacyDecision.Blocked("Offline build prohibits all cloud speech requests.")
         }
-        if (preferences.voiceMode != VoiceMode.ENHANCED_ELEVENLABS) {
-            return PrivacyDecision.Blocked("Enhanced voice mode is not active.")
+        if (preferences.voiceMode == VoiceMode.PRIVATE_OFFLINE) {
+            return PrivacyDecision.Blocked("Private offline voice mode is active.")
         }
         if (!preferences.hasCloudTtsConsent) {
             return PrivacyDecision.Blocked("User has not granted cloud speech consent.")
@@ -51,8 +51,8 @@ class VoicePrivacyGateway(
         if (!isHybridFlavor) {
             return PrivacyDecision.Blocked("Offline build uses local Vosk STT only.")
         }
-        if (preferences.voiceMode != VoiceMode.ENHANCED_ELEVENLABS) {
-            return PrivacyDecision.Blocked("Enhanced voice mode is not active.")
+        if (preferences.voiceMode == VoiceMode.PRIVATE_OFFLINE) {
+            return PrivacyDecision.Blocked("Private offline voice mode uses local Vosk STT.")
         }
         if (!preferences.hasCloudSttConsent) {
             return PrivacyDecision.Blocked("User has not opted in to ElevenLabs Cloud STT.")

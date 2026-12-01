@@ -155,5 +155,9 @@ class ConnectorsUnitTest {
         assertTrue(ContactNameMatcher.score("mums", "Mum ❤️") >= 0.9f)
         assertTrue(ContactNameMatcher.score("his mama", "Mama") >= 0.9f)
         assertTrue(ContactNameMatcher.score("dadu", "Random Person") < 0.45f)
+        // Regression: short relationship names like "mom" must not fuzzy-match unrelated names like "Tom" or "Sam"
+        assertTrue(ContactNameMatcher.score("mom", "Tom") < 0.4f)
+        assertTrue(ContactNameMatcher.score("mom", "Sam Patel") < 0.4f)
+        assertTrue(ContactNameMatcher.score("mom", "Mom ❤️") >= 0.95f)
     }
 }

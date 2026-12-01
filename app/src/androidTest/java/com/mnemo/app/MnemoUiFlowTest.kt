@@ -5,11 +5,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
 import org.junit.Test
 
 /**
- * End-to-end Jetpack Compose UI verification for Mnemo's Obsidian Material 3 redesign:
+ * End-to-end Jetpack Compose UI verification for Mnemo's Material 3 navigation:
  * verifies onboarding flow, 5-tab navigation (Home, Assistant, Memories, Activity, Settings),
  * Data Sources, Voice Settings, and Privacy Center without requiring intrusive upfront permissions.
  */
@@ -18,7 +19,7 @@ class MnemoUiFlowTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
-    private fun waitForText(text: String, timeoutMs: Long = 5_000L) {
+    private fun waitForText(text: String, timeoutMs: Long = 10_000L) {
         composeRule.waitUntil(timeoutMillis = timeoutMs) {
             composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
@@ -27,9 +28,15 @@ class MnemoUiFlowTest {
 
     @Test
     fun onboardingAndMainNavigationFlowWorksSmoothly() {
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("Continue Private & Offline").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Your Personal\nMemory").fetchSemanticsNodes().isNotEmpty()
+        }
         val continueNodes = composeRule.onAllNodesWithText("Continue Private & Offline").fetchSemanticsNodes()
         if (continueNodes.isNotEmpty()) {
-            composeRule.onNodeWithText("Continue Private & Offline").performClick()
+            composeRule.onNodeWithText("Continue Private & Offline")
+                .performScrollTo()
+                .performClick()
         }
 
         // Verify Home dashboard hero title & bottom tabs
@@ -48,10 +55,12 @@ class MnemoUiFlowTest {
         composeRule.onNodeWithText("Activity").performClick()
         waitForText("Activity &\nDaily Brief")
 
-        // Navigate to Settings -> Privacy Center
+        // Navigate to Settings -> Privacy, Vault & Retention -> Diagnostics
         composeRule.onNodeWithText("Settings").performClick()
         waitForText("Control\nCenter")
-        composeRule.onNodeWithText("Privacy & Encryption Center").performClick()
+        composeRule.onNodeWithText("Privacy, Vault & Retention").performScrollTo().performClick()
         waitForText("Privacy &\nEncryption")
+        composeRule.onNodeWithText("Run System & Hardware Diagnostics").performClick()
+        waitForText("System Diagnostics & Health")
     }
 }

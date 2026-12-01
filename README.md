@@ -125,18 +125,21 @@ Mnemo/
 ## 5. Getting Started
 
 ### 1. Clone the repository
+
 ```powershell
 git clone https://github.com/LOKI25557/Mnemo.git
 cd Mnemo
 ```
 
 ### 2. Configure SDK Path
+
 Ensure `local.properties` contains your Android SDK location:
 ```properties
 sdk.dir=C\:\\Users\\<YourUsername>\\AppData\\Local\\Android\\Sdk
 ```
 
 ### 3. Build & Run Tests
+
 ```powershell
 # Run unit tests across all modules
 .\gradlew.bat test
@@ -170,6 +173,26 @@ develop        (Active Integration Branch)
 
 ---
 
+## 7. Current Implementation Status
+
+- [x] Multi-module Gradle build (6 modules) + Dual Flavors (`offline` zero-INTERNET vs `hybrid`).
+- [x] Shared data contracts layer in `:core:model` (`MemoryItem`, `TemporaryMemoryRecord`, `PrivateVaultRecord`, `PrivacyShieldPolicy`, `FutureCloudArchiveRepository`, `EmailConnector`, `MediaConnector`).
+- [x] `MnemoPrivacyShield` enforcing rule, context-aware regex, Luhn card validation, high-risk source detection, taint propagation, prompt-injection neutralization, and critical secret discarding.
+- [x] Dual SQLCipher 4.6.1 databases with distinct Android Keystore AES-256-GCM keys: `mnemo_local.db` and `mnemo_private_vault.db`.
+- [x] Disabled future cloud archive scaffold.
+- [x] Expanded connectors & intelligence: relationship synonyms + `RelationshipMappingRepository`, safe `Intent.ACTION_DIAL` prefilled calling, calendar month boundaries, notification filtering, hybrid-only Gmail PKCE OAuth (`gmail.readonly`), `MediaStore` Gallery/Album search, app launcher, and Calendar event creation.
+- [x] Offline Vosk STT + Android TTS + reactive `MnemoReactiveWaveform` + Floating Bubble auto-listen + ElevenLabs TTS/ConvAI & opt-in Scribe STT (`/v1/stt`) with strict `VoicePrivacyGateway` & `MnemoClientTool` local-only isolation.
+- [x] Crisp **Mnemo Light Theme** Compose UI (`#F6F8FC` / `#FFFFFF` / `#5271E8` / `#58C6E7` / `#A99AF5`), General vs Private Vault segmented tabs with Biometric unlock, Storage & Privacy Dashboard, Gmail OAuth setup card, and interactive Result Cards.
+- [x] All Gradle module unit test suites + JVM benchmarks (`ScaleBenchmarkTest`) + FastAPI proxy unit tests verified passing.
+
+---
+
+## 8. Verified Hardware Status & Next Steps
+
+- Installed rebuilt `offlineDebug` and `hybridDebug` APKs on physical device `RMX3998` (Android 16) via `adb install -r` (`Success`).
+- Passed on-device `:core:database:connectedDebugAndroidTest` (`SqlCipherEncryptionTest` **9/9**) and `:app:connectedOfflineDebugAndroidTest` (`MnemoUiFlowTest` **1/1**).
+- Provision optional user Google Cloud OAuth 2.0 Client ID and ElevenLabs runtime API credentials if testing live Gmail sync or live ElevenLabs cloud voice audio on device.
+
 ## 7. Current Implementation Status (Full Dual-Memory, Privacy Shield & Light Theme Release)
 
 - [x] Multi-module Gradle build (6 modules) + Dual Flavors (`offline` zero-INTERNET vs `hybrid`).
@@ -183,9 +206,3 @@ develop        (Active Integration Branch)
 - [x] All Gradle module unit test suites + JVM 1k/10k benchmarks (`ScaleBenchmarkTest`) + FastAPI proxy unit tests (7/7) verified passing.
 
 ---
-
-## 8. Verified Hardware Status & Next Steps
-
-- Installed rebuilt `offlineDebug` and `hybridDebug` APKs on physical device `RMX3998` (Android 16) via `adb install -r` (`Success`).
-- Passed on-device `:core:database:connectedDebugAndroidTest` (`SqlCipherEncryptionTest` **9/9**) and `:app:connectedOfflineDebugAndroidTest` (`MnemoUiFlowTest` **1/1**).
-- Provision optional user Google Cloud OAuth 2.0 Client ID and ElevenLabs runtime API credentials if testing live Gmail sync or live ElevenLabs cloud voice audio on device.

@@ -1,5 +1,6 @@
 package com.mnemo.app.ui.diagnostics
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +18,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +37,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,30 +49,98 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mnemo.app.BuildConfig
+import com.mnemo.app.ui.theme.Amber500
 import com.mnemo.app.ui.theme.Emerald500
+import com.mnemo.app.ui.theme.Rose500
 import com.mnemo.app.ui.theme.Sky400
 import com.mnemo.core.database.MnemoDatabase
+import com.mnemo.core.database.PrivateVaultDatabase
 import com.mnemo.core.database.migration.DatabasePlaintextMigrator
+import com.mnemo.core.model.security.KeyStoreProvider
+import com.mnemo.core.security.AndroidKeyStoreProvider
+import com.mnemo.core.security.KeystoreSecurityLevel
+import com.mnemo.core.security.MnemoBiometricManager
+import com.mnemo.intelligence.semantic.LocalLlmCapabilityEvaluator
+import com.mnemo.intelligence.semantic.LocalLlmDeviceReport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+private data class LiveSystemDiagnosticsSnapshot(
+    val generalDbReport: DiagnosticReport,
+    val generalDbBytes: Long,
+    val vaultDbStatus: DatabaseDiagnosticStatus,
+    val vaultDbBytes: Long,
+    val generalKeyLevel: KeystoreSecurityLevel,
+    val vaultKeyLevel: KeystoreSecurityLevel,
+    val biometricStatus: String,
+    val llmReport: LocalLlmDeviceReport?,
+    val voskReady: Boolean
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiagnosticScreen(
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onNavigateToPrivacyCenter: () -> Unit = {},
+    voiceModeLabel: String = "",
+    hasElevenLabsCredentials: Boolean = false
 ) {
     val context = LocalContext.current
+    var snapshot by remember { mutableStateOf<LiveSystemDiagnosticsSnapshot?>(null) }
 
-    // Evaluate live on-disk database state without false security claims
-    val diagnosticReport = remember {
-        val dbFile = context.getDatabasePath(MnemoDatabase.DATABASE_NAME)
-        val fileExists = dbFile.exists() && dbFile.length() > 0
-        val isPlaintext = fileExists && DatabasePlaintextMigrator.isPlaintextDatabase(dbFile)
+    LaunchedEffect(Unit) {
+        snapshot = withContext(Dispatchers.IO) {
+            val generalFile = context.getDatabasePath(MnemoDatabase.DATABASE_NAME)
+            val generalExists = generalFile.exists() && generalFile.length() > 0L
+            val generalPlaintext = generalExists && DatabasePlaintextMigrator.isPlaintextDatabase(generalFile)
+            val generalReport = DiagnosticStateEvaluator.evaluate(
+                dbFile = generalFile,
+                isPlaintext = generalPlaintext,
+                isDatabaseOpen = generalExists,
+                hasInstrumentationPassed = false
+            )
 
-        DiagnosticStateEvaluator.evaluate(
-            dbFile = dbFile,
-            isPlaintext = isPlaintext,
-            isDatabaseOpen = fileExists,
-            hasInstrumentationPassed = false // Pending connected hardware execution
-        )
+            val vaultFile = context.getDatabasePath(PrivateVaultDatabase.DATABASE_NAME)
+            val vaultExists = vaultFile.exists() && vaultFile.length() > 0L
+            val vaultPlaintext = vaultExists && DatabasePlaintextMigrator.isPlaintextDatabase(vaultFile)
+            val vaultReport = DiagnosticStateEvaluator.evaluate(
+                dbFile = vaultFile,
+                isPlaintext = vaultPlaintext,
+                isDatabaseOpen = vaultExists,
+                hasInstrumentationPassed = false
+            )
+
+            val keyProvider = AndroidKeyStoreProvider()
+            val generalKey = runCatching {
+                keyProvider.getSecurityLevel(KeyStoreProvider.DEFAULT_KEY_ALIAS)
+            }.getOrDefault(KeystoreSecurityLevel.UNKNOWN_OR_UNAVAILABLE)
+            val vaultKey = runCatching {
+                keyProvider.getSecurityLevel(KeyStoreProvider.PRIVATE_VAULT_KEY_ALIAS)
+            }.getOrDefault(KeystoreSecurityLevel.UNKNOWN_OR_UNAVAILABLE)
+
+            val biometric = runCatching {
+                MnemoBiometricManager(context).getAvailabilityStatus()
+            }.getOrDefault("Unavailable")
+
+            val llm = runCatching { LocalLlmCapabilityEvaluator.evaluate(context) }.getOrNull()
+            val voskDir = File(context.filesDir, "vosk-model-small-en-us")
+            val hasVosk = voskDir.exists() && (voskDir.listFiles()?.isNotEmpty() == true)
+
+            LiveSystemDiagnosticsSnapshot(
+                generalDbReport = generalReport,
+                generalDbBytes = if (generalFile.exists()) generalFile.length() else 0L,
+                vaultDbStatus = vaultReport.databaseStatus,
+                vaultDbBytes = if (vaultFile.exists()) vaultFile.length() else 0L,
+                generalKeyLevel = generalKey,
+                vaultKeyLevel = vaultKey,
+                biometricStatus = biometric,
+                llmReport = llm,
+                voskReady = hasVosk
+            )
+        }
     }
 
     Scaffold(
@@ -72,7 +148,7 @@ fun DiagnosticScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "System Diagnostics & Privacy",
+                        text = "System Diagnostics & Health",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -95,79 +171,149 @@ fun DiagnosticScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Text(
-                    text = "Privacy Architecture Status",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Live diagnostic audit of on-device security controls, cryptographic storage, and hardware boundaries.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Live Hardware & Security Audit",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Real-time inspection of Mnemo's dual encrypted databases, hardware Keystore keys, speech engines, and device memory limits.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FilledTonalButton(
+                        onClick = onNavigateToPrivacyCenter,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    ) {
+                        Text("Open Privacy, Vault & Retention Controls")
+                    }
+                }
             }
 
             item {
-                val isHybrid = com.mnemo.app.BuildConfig.IS_HYBRID_FLAVOR
+                val isHybrid = BuildConfig.IS_HYBRID_FLAVOR
                 DiagnosticCard(
-                    title = "Internet Permission Audit",
-                    status = if (isHybrid) "HYBRID FLAVOR" else "VERIFIED ABSENT",
+                    title = "Build Variant & Network Boundary",
+                    status = if (isHybrid) "HYBRID FLAVOR" else "STRICT OFFLINE",
                     description = if (isHybrid) {
-                        "Hybrid build includes restricted network access strictly for opt-in Gmail/ElevenLabs, while Private Vault records never leave the device."
+                        "Hybrid variant enables ElevenLabs voice & optional Gmail under explicit user consent. Private Vault records are strictly isolated on-device."
                     } else {
-                        "No android.permission.INTERNET is requested in the offline manifest. The Android OS prevents any network socket creation."
+                        "No android.permission.INTERNET exists in the offline manifest. Android OS blocks all network sockets."
                     },
                     icon = Icons.Default.WifiOff,
-                    accentColor = if (isHybrid) Sky400 else Emerald500
+                    accentColor = if (isHybrid) MaterialTheme.colorScheme.primary else Emerald500
                 )
+            }
+
+            snapshot?.let { data ->
+                item {
+                    val dualColor = when {
+                        data.generalDbReport.databaseStatus == DatabaseDiagnosticStatus.ENCRYPTION_UNAVAILABLE ||
+                            data.vaultDbStatus == DatabaseDiagnosticStatus.ENCRYPTION_UNAVAILABLE -> Rose500
+                        else -> Emerald500
+                    }
+                    DiagnosticCard(
+                        title = "Dual SQLCipher Databases",
+                        status = if (dualColor == Rose500) "PLAINTEXT DETECTED" else "ENCRYPTED AT REST",
+                        description = buildString {
+                            append("General Temporary DB (${formatBytes(data.generalDbBytes)}): ${data.generalDbReport.databaseStatus.badge}\n")
+                            append("Private Memory Vault (${formatBytes(data.vaultDbBytes)}): ${data.vaultDbStatus.badge}")
+                        },
+                        icon = Icons.Default.Storage,
+                        accentColor = dualColor
+                    )
+                }
+
+                item {
+                    val keyHealthy = data.generalKeyLevel != KeystoreSecurityLevel.UNKNOWN_OR_UNAVAILABLE &&
+                        data.vaultKeyLevel != KeystoreSecurityLevel.UNKNOWN_OR_UNAVAILABLE
+                    DiagnosticCard(
+                        title = "Hardware Keystore & Biometrics",
+                        status = if (keyHealthy) data.generalKeyLevel.name.replace('_', ' ') else "KEY PROBE PENDING",
+                        description = buildString {
+                            append("General Key (${data.generalKeyLevel.name}) · Private Vault Key (${data.vaultKeyLevel.name})\n")
+                            append("Device Biometrics: ${data.biometricStatus}")
+                        },
+                        icon = Icons.Default.Fingerprint,
+                        accentColor = if (keyHealthy) Emerald500 else Amber500
+                    )
+                }
+
+                item {
+                    val voiceBadge = when {
+                        BuildConfig.IS_HYBRID_FLAVOR && hasElevenLabsCredentials -> "ELEVENLABS + VOSK"
+                        BuildConfig.IS_HYBRID_FLAVOR -> "FALLBACK TO VOSK"
+                        data.voskReady -> "VOSK OFFLINE READY"
+                        else -> "ASSET EXTRACT PENDING"
+                    }
+                    DiagnosticCard(
+                        title = "Speech & ElevenLabs Pipeline",
+                        status = voiceBadge,
+                        description = buildString {
+                            if (voiceModeLabel.isNotBlank()) {
+                                append("Active Voice Mode: $voiceModeLabel\n")
+                            }
+                            append("ElevenLabs Credentials: ${if (hasElevenLabsCredentials) "Configured" else "Not configured (using offline fallback)"}\n")
+                            append("Offline Vosk Model: ${if (data.voskReady) "Extracted & ready" else "Ready on first microphone open"}")
+                        },
+                        icon = Icons.Default.GraphicEq,
+                        accentColor = if (hasElevenLabsCredentials || data.voskReady) Emerald500 else Sky400
+                    )
+                }
+
+                data.llmReport?.let { llm ->
+                    item {
+                        DiagnosticCard(
+                            title = "On-Device Memory & SLM Readiness",
+                            status = llm.activeMode.name.replace('_', ' '),
+                            description = "Free RAM: ${llm.availableRamMb} MB (Total ${llm.totalRamMb} MB) · Free Internal Storage: ${llm.freeStorageMb} MB. ${llm.reason}",
+                            icon = Icons.Default.Memory,
+                            accentColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                item {
+                    DiagnosticCard(
+                        title = "Runtime Ciphertext Audit",
+                        status = data.generalDbReport.runtimeVerificationStatus.badge,
+                        description = "File header check passes as ${data.generalDbReport.databaseStatus.badge}. Run connected instrumentation SqlCipherEncryptionTest to verify full hardware key unlock.",
+                        icon = Icons.Default.Security,
+                        accentColor = data.generalDbReport.runtimeVerificationStatus.color
+                    )
+                }
             }
 
             item {
                 DiagnosticCard(
-                    title = "Cryptographic Key Storage",
-                    status = "KEYSTORE ENVELOPE ACTIVE",
-                    description = "Hardware-backed Android Keystore AES-256 GCM master key wraps a 256-bit passphrase stored in app-private envelope.",
-                    icon = Icons.Default.Lock,
-                    accentColor = Sky400
-                )
-            }
-
-            item {
-                DiagnosticCard(
-                    title = "Local Database Engine",
-                    status = diagnosticReport.databaseStatus.badge,
-                    description = diagnosticReport.databaseStatus.description,
-                    icon = Icons.Default.Storage,
-                    accentColor = diagnosticReport.databaseStatus.color
-                )
-            }
-
-            item {
-                DiagnosticCard(
-                    title = "Runtime Encryption Verification",
-                    status = diagnosticReport.runtimeVerificationStatus.badge,
-                    description = diagnosticReport.runtimeVerificationStatus.description,
-                    icon = Icons.Default.Security,
-                    accentColor = diagnosticReport.runtimeVerificationStatus.color
-                )
-            }
-
-            item {
-                DiagnosticCard(
-                    title = "Cloud SDK Telemetry Check",
+                    title = "Third-Party Cloud Analytics",
                     status = "ZERO DETECTED",
-                    description = "Firebase, Supabase, Google Analytics, and external AI SDKs are strictly excluded by architectural design.",
+                    description = "Firebase Analytics, Crashlytics, Supabase, and external ad/telemetry SDKs are absent from Mnemo.",
                     icon = Icons.Default.CheckCircle,
                     accentColor = Emerald500
                 )
             }
         }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 KB"
+    val kb = bytes / 1024L
+    return if (kb >= 1024L) {
+        String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+    } else {
+        "$kb KB"
     }
 }
 
@@ -179,22 +325,20 @@ private fun DiagnosticCard(
     icon: ImageVector,
     accentColor: Color
 ) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = accentColor.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = accentColor.copy(alpha = 0.14f),
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -216,8 +360,8 @@ private fun DiagnosticCard(
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = accentColor.copy(alpha = 0.15f)
+                    shape = RoundedCornerShape(8.dp),
+                    color = accentColor.copy(alpha = 0.14f)
                 ) {
                     Text(
                         text = status,

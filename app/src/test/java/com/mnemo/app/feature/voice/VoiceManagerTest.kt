@@ -298,4 +298,11 @@ class VoiceManagerTest {
         assertEquals("Simulated offline voice missing", voiceManager.errorMessage.value)
         assertEquals(VoiceState.IDLE, voiceManager.voiceState.value)
     }
+
+    @Test
+    fun normalizeSpokenTranscript_fixesCommonVoskAcousticMishearings() {
+        assertEquals("call mom", VoiceManager.normalizeSpokenTranscript("called mom"))
+        assertEquals("call mom", VoiceManager.normalizeSpokenTranscript("hey mnemo call ma'am"))
+        assertEquals("call dadu", VoiceManager.normalizeSpokenTranscript("cold dad do"))
+    }
 }

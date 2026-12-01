@@ -303,6 +303,11 @@ fun MemoriesScreen(
                         selected = uiState.selectedSourceFilter == DataSourceType.CALL_LOG,
                         onClick = { onSourceFilterSelected(DataSourceType.CALL_LOG) }
                     )
+                    ObsidianPillFilterChip(
+                        label = "Photos",
+                        selected = uiState.selectedSourceFilter == DataSourceType.PHOTO_ALBUM,
+                        onClick = { onSourceFilterSelected(DataSourceType.PHOTO_ALBUM) }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))

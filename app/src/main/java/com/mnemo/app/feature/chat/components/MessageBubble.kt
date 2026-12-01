@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.CalendarContract
+import android.provider.ContactsContract
 import android.util.Size
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -309,9 +310,13 @@ private fun StructuredResultCard(
         ) {
             when (item.sourceType) {
                 DataSourceType.CONTACT -> {
-                    val phone = item.metadata["phone_number"]
+                    val phone = item.metadata["primaryPhone"]
+                        ?: item.metadata["phone_number"]
                         ?: item.metadata["primary_phone"]
                         ?: item.metadata["phones"]?.split(",")?.firstOrNull()?.trim()
+                        ?: item.metadata["allPhones"]?.split("|")?.firstOrNull()?.trim()
+                    val allLabeled = item.metadata["allLabeledPhones"]
+                    val email = item.metadata["primaryEmail"]
                     val subtitle = item.metadata["relationship"] ?: item.personName ?: "Local Contact"
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF5271E8), modifier = Modifier.size(18.dp))
@@ -320,8 +325,15 @@ private fun StructuredResultCard(
                             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    if (!phone.isNullOrBlank()) {
+                    if (!allLabeled.isNullOrBlank()) {
+                        Text(allLabeled, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Color(0xFF5271E8))
+                    } else if (!phone.isNullOrBlank()) {
                         Text(phone, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFF5271E8))
+                    }
+                    if (!email.isNullOrBlank()) {
+                        Text("Email: $email", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!phone.isNullOrBlank()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(
                                 onClick = {
@@ -335,7 +347,25 @@ private fun StructuredResultCard(
                             ) {
                                 Icon(Icons.Default.Call, null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Open Dialer")
+                                Text("Call")
+                            }
+                            val contactId = item.metadata["contactId"]
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val contactUri = if (!contactId.isNullOrBlank()) {
+                                            Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, contactId)
+                                        } else {
+                                            Uri.parse(item.sourceUri)
+                                        }
+                                        val viewIntent = Intent(Intent.ACTION_VIEW, contactUri).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(viewIntent)
+                                    }
+                                }
+                            ) {
+                                Text("View Contact")
                             }
                             if (onCopyText != null) {
                                 OutlinedButton(onClick = { onCopyText(phone) }) {
@@ -380,7 +410,7 @@ private fun StructuredResultCard(
                 }
 
                 DataSourceType.PHOTO_ALBUM -> {
-                    val thumbUri = item.metadata["thumbnail_uri"] ?: item.sourceUri
+                    val thumbUri = item.metadata["thumbnailUri"] ?: item.metadata["thumbnail_uri"] ?: item.sourceUri
                     val photoCount = item.metadata["photo_count"]
                     val dateLabel = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(item.timestamp))
                     var thumbnailBitmap by remember(thumbUri) { mutableStateOf<ImageBitmap?>(null) }

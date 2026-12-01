@@ -205,7 +205,7 @@ class VoiceManager(
         query: String,
         speakResponse: Boolean = true
     ): AssistantResult = queryMutex.withLock {
-        val cleanQuery = query.trim()
+        val cleanQuery = normalizeSpokenTranscript(query)
         if (cleanQuery.isBlank()) {
             _voiceState.value = VoiceState.IDLE
             return@withLock AssistantResult.success(
@@ -344,5 +344,18 @@ class VoiceManager(
 
     companion object {
         const val DEFAULT_QUERY_TIMEOUT_MS = 15_000L
+
+        fun normalizeSpokenTranscript(raw: String): String {
+            var q = raw.trim().replace(Regex("\\s+"), " ")
+            if (q.isEmpty()) return ""
+            q = q.replace(Regex("^(?:hey|ok|okay)\\s+mnemo\\b[:,]?\\s*", RegexOption.IGNORE_CASE), "")
+            q = q.replace(Regex("^(?:called|cold|col|carl|all)\\s+([A-Za-z])", RegexOption.IGNORE_CASE)) { m ->
+                "call ${m.groupValues[1]}"
+            }
+            q = q.replace(Regex("\\bcall\\s+ma['’]?am\\b", RegexOption.IGNORE_CASE), "call mom")
+            q = q.replace(Regex("\\bdad\\s+do\\b|\\bdadoo\\b", RegexOption.IGNORE_CASE), "dadu")
+            q = q.replace(Regex("\\brecent\\s+call\\b", RegexOption.IGNORE_CASE), "recent calls")
+            return q.trim()
+        }
     }
 }
