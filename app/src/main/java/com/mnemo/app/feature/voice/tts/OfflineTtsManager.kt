@@ -121,7 +121,7 @@ class OfflineTtsManager(
                 }
 
                 override fun onError(id: String?) {
-                    if (id == utteranceId) {
+                    if (id == utteranceId || id?.startsWith("${utteranceId}_part_") == true) {
                         isCurrentlySpeaking = false
                         utteranceCompletion.completeExceptionally(
                             RuntimeException("TTS playback failed for utterance $id")
@@ -131,7 +131,7 @@ class OfflineTtsManager(
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(id: String?, errorCode: Int) {
-                    if (id == utteranceId) {
+                    if (id == utteranceId || id?.startsWith("${utteranceId}_part_") == true) {
                         isCurrentlySpeaking = false
                         utteranceCompletion.completeExceptionally(
                             RuntimeException("TTS playback error code $errorCode for utterance $id")
@@ -208,13 +208,17 @@ class OfflineTtsManager(
                 return result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
             }
 
-            // Find an installed voice for the preferred locale that DOES NOT require network
+            // Find an installed voice for the preferred locale that DOES NOT require network,
+            // then fall back to English offline voice, then any installed offline voice.
             val offlineCandidate = availableVoices.firstOrNull { voice ->
                 !voice.isNetworkConnectionRequired &&
                 voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true &&
                 voice.locale.language == preferredLocale.language
             } ?: availableVoices.firstOrNull { voice ->
-                // Fallback: any offline voice installed on the device
+                !voice.isNetworkConnectionRequired &&
+                voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true &&
+                voice.locale.language == Locale.ENGLISH.language
+            } ?: availableVoices.firstOrNull { voice ->
                 !voice.isNetworkConnectionRequired &&
                 voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
             }

@@ -2,25 +2,39 @@ package com.mnemo.app.feature.voice.stt
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.vosk.Model
-import org.vosk.android.StorageService
 import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.IOException
 
 /**
- * Manages discovery, unpacking, and loading of local on-device Vosk acoustic models.
+ * Manages discovery, atomic unpacking, validation, and loading of local on-device Vosk acoustic models.
  * Completely offline — zero network downloads or cloud dependencies.
  */
 class VoskModelLoader(private val context: Context) {
 
+    enum class ModelLoadState {
+        NOT_LOADED,
+        EXTRACTING,
+        READY,
+        ERROR
+    }
+
+    private val loadMutex = Mutex()
+
     @Volatile
     private var cachedModel: Model? = null
 
+    private val _loadState = MutableStateFlow(ModelLoadState.NOT_LOADED)
+    val loadState: StateFlow<ModelLoadState> = _loadState.asStateFlow()
+
     /**
-     * Checks if a valid Vosk model directory is present on device.
+     * Checks if a valid Vosk model directory is present on device or bundled in assets.
      */
     fun isModelAvailable(): Boolean {
         if (cachedModel != null) return true
@@ -37,33 +51,54 @@ class VoskModelLoader(private val context: Context) {
 
     /**
      * Loads the Vosk [Model] asynchronously on Dispatchers.IO.
-     * Caches the loaded model to prevent redundant re-initialization.
+     * Caches the loaded model to prevent redundant re-initialization and uses a mutex
+     * to prevent concurrent extractions.
      */
     suspend fun loadModel(): Model = withContext(Dispatchers.IO) {
-        cachedModel?.let { return@withContext it }
-
-        // 1. Check existing unpacked directory in internal/external storage
-        val existingDir = findModelDirectory()
-        if (existingDir != null && isValidModelDirectory(existingDir)) {
-            val model = Model(existingDir.absolutePath)
-            cachedModel = model
-            return@withContext model
+        cachedModel?.let {
+            _loadState.value = ModelLoadState.READY
+            return@withContext it
         }
 
-        // 2. Check if a model exists in APK assets to unpack
-        if (hasAssetModel()) {
-            val unpackedModel = unpackFromAssets()
-            cachedModel = unpackedModel
-            return@withContext unpackedModel
-        }
+        loadMutex.withLock {
+            cachedModel?.let {
+                _loadState.value = ModelLoadState.READY
+                return@withContext it
+            }
 
-        val expectedPath = File(context.filesDir, DEFAULT_MODEL_DIR_NAME).absolutePath
-        throw IllegalStateException(
-            "Offline Vosk speech model not found.\n" +
-            "Please place an unpacked Vosk model (e.g. 'vosk-model-small-en-us') into:\n" +
-            "$expectedPath\n" +
-            "or bundle it in the app assets as 'model-en-us'."
-        )
+            try {
+                // 1. Check existing unpacked directory in internal/external storage
+                val existingDir = findModelDirectory()
+                if (existingDir != null && isValidModelDirectory(existingDir)) {
+                    val model = Model(existingDir.absolutePath)
+                    cachedModel = model
+                    _loadState.value = ModelLoadState.READY
+                    return@withContext model
+                }
+
+                // 2. Check if a model exists in APK assets to unpack atomically
+                if (hasAssetModel()) {
+                    _loadState.value = ModelLoadState.EXTRACTING
+                    val assetName = resolveAssetModelName()
+                    val modelPath = copyAssetFolderToInternal(assetName).getOrThrow()
+                    val model = Model(modelPath)
+                    cachedModel = model
+                    _loadState.value = ModelLoadState.READY
+                    return@withContext model
+                }
+
+                val expectedPath = File(context.filesDir, DEFAULT_MODEL_DIR_NAME).absolutePath
+                throw IllegalStateException(
+                    "Offline Vosk speech model not found.\n" +
+                    "Please place an unpacked Vosk model (e.g. 'vosk-model-small-en-us') into:\n" +
+                    "$expectedPath\n" +
+                    "or bundle it in the app assets as '$ASSET_MODEL_NAME'."
+                )
+            } catch (e: Exception) {
+                _loadState.value = ModelLoadState.ERROR
+                throw e
+            }
+        }
     }
 
     /**
@@ -71,6 +106,7 @@ class VoskModelLoader(private val context: Context) {
      */
     fun release() {
         cachedModel = null
+        _loadState.value = ModelLoadState.NOT_LOADED
     }
 
     private fun findModelDirectory(): File? {
@@ -85,40 +121,108 @@ class VoskModelLoader(private val context: Context) {
         return candidates.firstOrNull { isValidModelDirectory(it) }
     }
 
-    private fun isValidModelDirectory(dir: File): Boolean {
+    /**
+     * Validates that [dir] contains the essential Vosk acoustic, config, graph, and ivector files.
+     * Prevents incomplete or interrupted extractions from being treated as valid.
+     */
+    internal fun isValidModelDirectory(dir: File): Boolean {
         if (!dir.exists() || !dir.isDirectory) return false
-        // Vosk models contain files like mfcc.conf, am/final.mdl, or model.conf
-        val files = dir.list() ?: return false
-        return files.any { it.contains("conf", ignoreCase = true) || it.contains("am", ignoreCase = true) || it.contains("HCLG", ignoreCase = true) || it.contains("model", ignoreCase = true) }
+
+        val hasAcousticModel = File(dir, "am/final.mdl").let { it.isFile && it.length() > 0L }
+        val hasConfig = File(dir, "conf/mfcc.conf").let { it.isFile && it.length() > 0L } ||
+            File(dir, "conf/model.conf").let { it.isFile && it.length() > 0L }
+        val hasGraph = File(dir, "graph").let { it.isDirectory && (it.list()?.isNotEmpty() == true) }
+        val hasIvector = File(dir, "ivector").let { it.isDirectory && (it.list()?.isNotEmpty() == true) }
+
+        return hasAcousticModel && hasConfig && hasGraph && hasIvector
     }
 
     private fun hasAssetModel(): Boolean {
         return try {
-            val assets = context.assets.list("") ?: return false
-            assets.contains(ASSET_MODEL_NAME) || assets.contains("model")
+            val rootAssets = context.assets.list("") ?: return false
+            val candidate = when {
+                rootAssets.contains(ASSET_MODEL_NAME) -> ASSET_MODEL_NAME
+                rootAssets.contains("model") -> "model"
+                else -> return false
+            }
+            val subItems = context.assets.list(candidate) ?: return false
+            subItems.contains("am") && subItems.contains("conf")
         } catch (_: Exception) {
             false
         }
     }
 
-    private suspend fun unpackFromAssets(): Model = suspendCancellableCoroutine { cont ->
-        val assetName = if (context.assets.list("")?.contains(ASSET_MODEL_NAME) == true) {
-            ASSET_MODEL_NAME
-        } else {
-            "model"
-        }
+    private fun resolveAssetModelName(): String {
+        val rootAssets = context.assets.list("") ?: emptyArray()
+        return if (rootAssets.contains(ASSET_MODEL_NAME)) ASSET_MODEL_NAME else "model"
+    }
 
-        StorageService.unpack(
-            context,
-            assetName,
-            DEFAULT_MODEL_DIR_NAME,
-            { model ->
-                if (cont.isActive) cont.resume(model)
-            },
-            { exception ->
-                if (cont.isActive) cont.resumeWithException(exception)
+    /**
+     * Atomically copies an asset folder (containing the Vosk model) into internal storage
+     * via a staging directory so interrupted copies never leave a half-written model directory.
+     */
+    private fun copyAssetFolderToInternal(assetFolder: String): Result<String> {
+        val destDir = File(context.filesDir, DEFAULT_MODEL_DIR_NAME)
+        val tempDir = File(context.filesDir, "${DEFAULT_MODEL_DIR_NAME}_tmp")
+
+        return try {
+            if (destDir.exists() && isValidModelDirectory(destDir)) {
+                return Result.success(destDir.absolutePath)
             }
-        )
+
+            if (tempDir.exists()) tempDir.deleteRecursively()
+            if (destDir.exists()) destDir.deleteRecursively()
+
+            if (!tempDir.mkdirs()) {
+                return Result.failure(IOException("Unable to create staging directory: ${tempDir.absolutePath}"))
+            }
+
+            copyAssetRecursively(assetFolder, tempDir)
+
+            if (!isValidModelDirectory(tempDir)) {
+                tempDir.deleteRecursively()
+                return Result.failure(
+                    IllegalStateException("Extracted Vosk model in assets/$assetFolder is incomplete or invalid.")
+                )
+            }
+
+            if (!tempDir.renameTo(destDir)) {
+                tempDir.copyRecursively(destDir, overwrite = true)
+                tempDir.deleteRecursively()
+            }
+
+            if (isValidModelDirectory(destDir)) {
+                Result.success(destDir.absolutePath)
+            } else {
+                destDir.deleteRecursively()
+                Result.failure(IllegalStateException("Extracted Vosk model validation failed at ${destDir.absolutePath}"))
+            }
+        } catch (ex: Exception) {
+            tempDir.deleteRecursively()
+            Result.failure(ex)
+        }
+    }
+
+    private fun copyAssetRecursively(assetPath: String, destDir: File) {
+        val assets = context.assets.list(assetPath) ?: return
+        for (item in assets) {
+            val fullAssetPath = if (assetPath.isEmpty()) item else "$assetPath/$item"
+            val subAssets = context.assets.list(fullAssetPath)
+            if (subAssets.isNullOrEmpty()) {
+                context.assets.open(fullAssetPath).use { input ->
+                    val outFile = File(destDir, item)
+                    outFile.outputStream().use { output ->
+                        input.copyTo(output, bufferSize = DEFAULT_BUFFER_SIZE)
+                    }
+                }
+            } else {
+                val subDir = File(destDir, item)
+                if (!subDir.exists() && !subDir.mkdirs()) {
+                    throw IOException("Failed to create model subdirectory: ${subDir.absolutePath}")
+                }
+                copyAssetRecursively(fullAssetPath, subDir)
+            }
+        }
     }
 
     companion object {
