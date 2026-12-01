@@ -11,6 +11,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -27,16 +28,27 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.mnemo.app.MnemoApplication
 import com.mnemo.app.di.MnemoViewModelFactory
+import com.mnemo.app.feature.activity.ActivityScreen
+import com.mnemo.app.feature.activity.ActivityViewModel
 import com.mnemo.app.feature.chat.ChatScreen
 import com.mnemo.app.feature.chat.ChatViewModel
 import com.mnemo.app.feature.memory.MemoriesScreen
 import com.mnemo.app.feature.memory.MemoriesViewModel
+import com.mnemo.app.feature.privacy.PrivacyCenterScreen
+import com.mnemo.app.feature.privacy.PrivacyCenterViewModel
+import com.mnemo.app.feature.settings.SettingsScreen
+import com.mnemo.app.feature.sources.DataSourcesScreen
+import com.mnemo.app.feature.sources.DataSourcesViewModel
+import com.mnemo.app.feature.voice.ui.VoiceSettingsScreen
 import com.mnemo.app.feature.voice.ui.VoiceTestScreen
 import com.mnemo.app.feature.voice.ui.VoiceTestViewModel
 import com.mnemo.app.ui.diagnostics.DiagnosticScreen
 import com.mnemo.app.ui.home.HomeScreen
 import com.mnemo.app.ui.home.HomeViewModel
-import com.mnemo.app.ui.theme.Sky400
+import com.mnemo.app.ui.onboarding.OnboardingScreen
+import com.mnemo.app.ui.theme.LavenderPastel
+import com.mnemo.app.ui.theme.ObsidianSurface
+import com.mnemo.app.ui.theme.VioletHero
 
 @Composable
 fun MnemoNavHost(
@@ -47,17 +59,35 @@ fun MnemoNavHost(
     val activity = context as? ComponentActivity
     val factory = MnemoViewModelFactory(app.container)
 
+    val prefsState by app.container.appPreferencesManager.state.collectAsState()
+    val pendingShare by app.container.sharedImportCoordinator.pendingRequest.collectAsState()
+
+    val startDest = if (prefsState.hasCompletedOnboarding) Screen.Home.route else Screen.Onboarding.route
+
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
     val bottomNavItems = BottomNavItem.items
     val isBottomNavVisible = bottomNavItems.any { it.route == currentRoute }
 
+    // Navigate directly to Memories when user shares a .txt WhatsApp export into Mnemo
+    LaunchedEffect(pendingShare) {
+        if (pendingShare != null && prefsState.hasCompletedOnboarding && currentRoute != Screen.Memories.route) {
+            navController.navigate(Screen.Memories.route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
             if (isBottomNavVisible) {
-                NavigationBar {
+                NavigationBar(
+                    containerColor = ObsidianSurface
+                ) {
                     bottomNavItems.forEach { item ->
                         val selected = currentRoute == item.route
                         NavigationBarItem(
@@ -81,7 +111,9 @@ fun MnemoNavHost(
                                 }
                             },
                             colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = Sky400.copy(alpha = 0.2f)
+                                selectedIconColor = LavenderPastel,
+                                selectedTextColor = LavenderPastel,
+                                indicatorColor = VioletHero.copy(alpha = 0.25f)
                             )
                         )
                     }
@@ -91,9 +123,32 @@ fun MnemoNavHost(
     ) { paddingValues ->
         NavHost(
             navController = navController,
-            startDestination = Screen.Home.route,
+            startDestination = startDest,
             modifier = Modifier.padding(paddingValues)
         ) {
+            composable(Screen.Onboarding.route) {
+                OnboardingScreen(
+                    onContinueOffline = {
+                        app.container.appPreferencesManager.setOnboardingCompleted(true)
+                        navController.navigate(Screen.Home.route) {
+                            popUpTo(Screen.Onboarding.route) { inclusive = true }
+                        }
+                    },
+                    onConfigureVoiceAndSources = {
+                        app.container.appPreferencesManager.setOnboardingCompleted(true)
+                        navController.navigate(Screen.Settings.route) {
+                            popUpTo(Screen.Onboarding.route) { inclusive = true }
+                        }
+                    },
+                    onSkip = {
+                        app.container.appPreferencesManager.setOnboardingCompleted(true)
+                        navController.navigate(Screen.Home.route) {
+                            popUpTo(Screen.Onboarding.route) { inclusive = true }
+                        }
+                    }
+                )
+            }
+
             composable(Screen.Home.route) {
                 val homeViewModel: HomeViewModel = if (activity != null) {
                     viewModel(viewModelStoreOwner = activity, factory = factory)
@@ -107,6 +162,7 @@ fun MnemoNavHost(
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
                             homeViewModel.refreshOverlayStatus()
+                            homeViewModel.refreshDashboardData()
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -131,12 +187,26 @@ fun MnemoNavHost(
                             restoreState = true
                         }
                     },
-                    onNavigateToDiagnostics = {
-                        navController.navigate(Screen.Diagnostics.route)
+                    onNavigateToDiagnostics = { navController.navigate(Screen.Diagnostics.route) },
+                    onNavigateToVoiceTest = { navController.navigate(Screen.VoiceTest.route) },
+                    onNavigateToActivity = {
+                        navController.navigate(Screen.Activity.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     },
-                    onNavigateToVoiceTest = {
-                        navController.navigate(Screen.VoiceTest.route)
+                    onNavigateToDataSources = { navController.navigate(Screen.DataSources.route) },
+                    onNavigateToPrivacy = { navController.navigate(Screen.PrivacyCenter.route) },
+                    onNavigateToSettings = {
+                        navController.navigate(Screen.Settings.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     },
+                    onSelectFilter = homeViewModel::selectFilter,
+                    onToggleReminder = homeViewModel::toggleReminderCompleted,
                     onDeleteRecentMemory = homeViewModel::deleteMemory,
                     onToggleFloatingBubble = { enable ->
                         val success = homeViewModel.toggleFloatingBubble(enable)
@@ -194,10 +264,104 @@ fun MnemoNavHost(
                 MemoriesScreen(
                     uiState = memoriesUiState,
                     onSearchQueryChanged = memoriesViewModel::onSearchQueryChanged,
+                    onSourceFilterSelected = memoriesViewModel::onSourceFilterSelected,
                     onAddMemory = memoriesViewModel::addMemory,
                     onDeleteMemory = memoriesViewModel::deleteMemory,
                     onSeedDemoData = memoriesViewModel::seedDemoData,
+                    onImportDocumentUri = memoriesViewModel::importSafDocument,
+                    onImportFolderUri = memoriesViewModel::importSafFolder,
+                    onPreviewWhatsAppUri = memoriesViewModel::previewWhatsAppUri,
+                    onConfirmWhatsAppImport = memoriesViewModel::confirmPendingWhatsAppImport,
+                    onDismissWhatsAppPreview = memoriesViewModel::dismissWhatsAppPreview,
+                    onDeleteWhatsAppArchive = memoriesViewModel::deleteWhatsAppArchive,
                     onClearNotification = memoriesViewModel::clearNotification
+                )
+            }
+
+            composable(Screen.Activity.route) {
+                val activityViewModel: ActivityViewModel = if (activity != null) {
+                    viewModel(viewModelStoreOwner = activity, factory = factory)
+                } else {
+                    viewModel(factory = factory)
+                }
+                val activityUiState by activityViewModel.uiState.collectAsState()
+
+                ActivityScreen(
+                    uiState = activityUiState,
+                    onRefreshBrief = activityViewModel::refreshBrief,
+                    onCreateReminder = activityViewModel::createReminder,
+                    onApproveCommitment = activityViewModel::approveCommitment,
+                    onDismissCommitment = activityViewModel::dismissCommitment,
+                    onCompleteReminder = activityViewModel::completeReminder,
+                    onSnoozeReminder = activityViewModel::snoozeReminder,
+                    onDeleteReminder = activityViewModel::deleteReminder,
+                    onClearBanner = activityViewModel::clearBanner
+                )
+            }
+
+            composable(Screen.Settings.route) {
+                SettingsScreen(
+                    prefsState = prefsState,
+                    onSetTheme = app.container.appPreferencesManager::setThemePreference,
+                    onNavigateToDataSources = { navController.navigate(Screen.DataSources.route) },
+                    onNavigateToVoiceSettings = { navController.navigate(Screen.VoiceSettings.route) },
+                    onNavigateToPrivacyCenter = { navController.navigate(Screen.PrivacyCenter.route) },
+                    onNavigateToVoiceStudio = { navController.navigate(Screen.VoiceTest.route) },
+                    onNavigateToDiagnostics = { navController.navigate(Screen.Diagnostics.route) },
+                    onReplayOnboarding = {
+                        app.container.appPreferencesManager.setOnboardingCompleted(false)
+                        navController.navigate(Screen.Onboarding.route)
+                    }
+                )
+            }
+
+            composable(Screen.DataSources.route) {
+                val dsViewModel: DataSourcesViewModel = viewModel(factory = factory)
+                val dsUiState by dsViewModel.uiState.collectAsState()
+                val lifecycleOwner = LocalLifecycleOwner.current
+
+                DisposableEffect(lifecycleOwner, dsViewModel) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            dsViewModel.refresh()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                DataSourcesScreen(
+                    uiState = dsUiState,
+                    onToggleConnector = dsViewModel::toggleEnabled,
+                    onSyncAllNow = dsViewModel::syncAllNow,
+                    onRefresh = dsViewModel::refresh,
+                    onClearBanner = dsViewModel::clearBanner,
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.PrivacyCenter.route) {
+                val privacyViewModel: PrivacyCenterViewModel = viewModel(factory = factory)
+                val privacyUiState by privacyViewModel.uiState.collectAsState()
+
+                PrivacyCenterScreen(
+                    uiState = privacyUiState,
+                    onToggleBiometric = privacyViewModel::toggleBiometricLock,
+                    onSetRetentionDays = privacyViewModel::setRetentionDays,
+                    onPruneNow = privacyViewModel::pruneExpiredMemoriesNow,
+                    onDeleteSourceData = privacyViewModel::deleteSourceData,
+                    onRevokeCloudVoiceConsent = privacyViewModel::revokeCloudVoiceConsent,
+                    onWipeAllMemory = privacyViewModel::wipeAllEncryptedMemory,
+                    onClearBanner = privacyViewModel::clearBanner,
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.VoiceSettings.route) {
+                VoiceSettingsScreen(
+                    consentManager = app.container.voiceConsentManager,
+                    speechRouter = app.container.hybridSpeechRouter,
+                    onNavigateBack = { navController.popBackStack() }
                 )
             }
 

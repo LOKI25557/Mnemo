@@ -16,6 +16,7 @@ class ToolRegistry {
     init {
         // Register default intent-to-tool mappings
         registerIntentMapping(AssistantIntent.FIND_CONTACT, "tool.contacts.find")
+        registerIntentMapping(AssistantIntent.CALL_CONTACT, "tool.contacts.call")
         registerIntentMapping(AssistantIntent.SHOW_CALL_HISTORY, "tool.calls.history")
         registerIntentMapping(AssistantIntent.SHOW_CALENDAR_EVENTS, "tool.calendar.events")
         registerIntentMapping(AssistantIntent.SEARCH_MESSAGES, "tool.messages.search")

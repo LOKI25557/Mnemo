@@ -91,6 +91,7 @@ class AssistantEngine(
         val person = items.firstNotNullOfOrNull { it.personName?.takeIf { p -> p.isNotBlank() } }
             ?: argQuery?.takeIf {
                 intent == AssistantIntent.FIND_CONTACT ||
+                    intent == AssistantIntent.CALL_CONTACT ||
                     intent == AssistantIntent.SHOW_CALL_HISTORY ||
                     intent == AssistantIntent.SEARCH_MESSAGES
             }

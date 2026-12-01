@@ -124,8 +124,19 @@ class RuleBasedCommandParserTest {
     @Test
     fun testCallDaduCommand() {
         val cmd = parser.parse("call dadu")
-        assertEquals(AssistantIntent.FIND_CONTACT, cmd.intent)
+        assertEquals(AssistantIntent.CALL_CONTACT, cmd.intent)
         assertEquals("Dadu", cmd.arguments["query"])
+    }
+
+    @Test
+    fun testSpokenPhoneticAndNoisyContactQueries() {
+        val dialCmd = parser.parse("dial dad do please")
+        assertEquals(AssistantIntent.CALL_CONTACT, dialCmd.intent)
+        assertEquals("Dad Do", dialCmd.arguments["query"])
+
+        val mamaCmd = parser.parse("a clock his number of his mama")
+        assertEquals(AssistantIntent.FIND_CONTACT, mamaCmd.intent)
+        assertEquals("Mama", mamaCmd.arguments["query"])
     }
 
     @Test

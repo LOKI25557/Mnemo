@@ -79,23 +79,23 @@ fun MessageBubble(
 
         Surface(
             shape = if (isUser) {
-                RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp)
+                RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
             } else {
-                RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp)
+                RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp)
             },
             color = when {
-                isUser -> MaterialTheme.colorScheme.primary
+                isUser -> MaterialTheme.colorScheme.primaryContainer
                 message.isError -> MaterialTheme.colorScheme.errorContainer
                 else -> MaterialTheme.colorScheme.surface
             },
             border = if (!isUser && !message.isError) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
             } else null,
-            shadowElevation = if (!isUser) 1.dp else 2.dp,
+            shadowElevation = if (!isUser) 0.dp else 2.dp,
             modifier = Modifier.widthIn(max = 330.dp)
         ) {
             val contentColor = when {
-                isUser -> MaterialTheme.colorScheme.onPrimary
+                isUser -> MaterialTheme.colorScheme.onPrimaryContainer
                 message.isError -> MaterialTheme.colorScheme.onErrorContainer
                 else -> MaterialTheme.colorScheme.onSurface
             }

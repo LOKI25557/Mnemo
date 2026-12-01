@@ -1,0 +1,181 @@
+package com.mnemo.connectors.contacts
+
+import java.util.Locale
+import kotlin.math.max
+
+/**
+ * Pure Kotlin phonetic, emoji-tolerant, and spoken-noise-aware contact name scorer.
+ * Handles Vosk STT phonetic transcriptions ("dad do" -> "Dadu", "dadoo" -> "Dadu",
+ * "mums" -> "Mum ❤️", "his mama" -> "Mama", "daduuu" -> "Dadu").
+ */
+object ContactNameMatcher {
+
+    private val noiseWords = setOf(
+        "the", "a", "an", "my", "his", "her", "their", "our",
+        "of", "to", "for", "please", "pls", "now", "hey", "ok", "okay", "loki"
+    )
+
+    fun normalizeLetters(raw: String): String {
+        return raw
+            .lowercase(Locale.ROOT)
+            .replace(Regex("['’]s\\b"), "")
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    fun extractMeaningfulTokens(raw: String): List<String> {
+        val cleaned = normalizeLetters(raw)
+        if (cleaned.isEmpty()) return emptyList()
+        val tokens = cleaned.split(" ").filter { it.isNotBlank() }
+        val filtered = tokens.filter { it !in noiseWords }
+        return if (filtered.isNotEmpty()) filtered else tokens
+    }
+
+    fun collapseElongation(word: String): String {
+        val sb = StringBuilder(word.length)
+        for (ch in word) {
+            if (sb.isEmpty() || sb.last() != ch) {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Computes a rough phonetic consonant-vowel skeleton tolerant of Vosk STT spellings
+     * (e.g., "dadu", "dadoo", "dad do", "dathu" -> similar skeleton "DD").
+     */
+    fun phoneticSkeleton(raw: String): String {
+        var s = normalizeLetters(raw).replace(" ", "")
+        if (s.isEmpty()) return ""
+        s = s
+            .replace("ph", "f")
+            .replace("dh", "d")
+            .replace("th", "t")
+            .replace("bh", "b")
+            .replace("kh", "k")
+            .replace("gh", "g")
+            .replace("sh", "s")
+            .replace("ch", "c")
+            .replace("ck", "k")
+            .replace("q", "k")
+            .replace("w", "v")
+            .replace("z", "s")
+            .replace(Regex("oo|ou|u+"), "u")
+            .replace(Regex("ee|ea|ie|y+|i+"), "i")
+            .replace(Regex("aa|a+"), "a")
+            .replace(Regex("o+"), "o")
+        s = collapseElongation(s)
+        val first = s.first()
+        val consonants = s.drop(1).filter { it !in charArrayOf('a', 'e', 'i', 'o', 'u', 'h') }
+        val result = collapseElongation(first + consonants)
+        return result.ifBlank { s }
+    }
+
+    fun score(rawQuery: String, rawContactName: String, phoneNumbers: List<String> = emptyList()): Float {
+        val queryTokens = extractMeaningfulTokens(rawQuery)
+        val nameTokens = normalizeLetters(rawContactName).split(" ").filter { it.isNotBlank() }
+        if (queryTokens.isEmpty() && nameTokens.isEmpty()) return 0f
+
+        val qJoined = queryTokens.joinToString(" ")
+        val nJoined = nameTokens.joinToString(" ")
+        val qCompact = queryTokens.joinToString("")
+        val nCompact = nameTokens.joinToString("")
+        val qTrimS = if (qCompact.endsWith("s") && qCompact.length >= 4) qCompact.dropLast(1) else qCompact
+        val qCollapsed = collapseElongation(qTrimS)
+        val nCollapsed = collapseElongation(nCompact)
+
+        // 1. Exact / Compact / Elongation-collapsed full match
+        if (nJoined == qJoined || nCompact == qCompact || nCompact == qTrimS) return 1.0f
+        if (nCollapsed == qCollapsed && qCollapsed.length >= 2) return 0.96f
+
+        // 2. Prefix / Suffix / Substring match
+        if (nJoined.startsWith(qJoined) || nJoined.endsWith(qJoined)) return 0.93f
+        if (nCompact.contains(qTrimS) && qTrimS.length >= 3) return 0.88f
+
+        // 3. Token-level exact, possessive, prefix, elongation & phonetic comparisons
+        var bestScore = 0f
+        for (qTok in queryTokens) {
+            val qBase = if (qTok.endsWith("s") && qTok.length >= 4) qTok.dropLast(1) else qTok
+            val qTokCollapsed = collapseElongation(qBase)
+            val qPhon = phoneticSkeleton(qBase)
+
+            for (nTok in nameTokens) {
+                val nTokCollapsed = collapseElongation(nTok)
+                val nPhon = phoneticSkeleton(nTok)
+
+                if (nTok == qTok || nTok == qBase) return 0.96f
+                if (nTokCollapsed == qTokCollapsed && qTokCollapsed.length >= 2) {
+                    bestScore = max(bestScore, 0.93f)
+                }
+                if (nTok.startsWith(qBase) || qBase.startsWith(nTok)) {
+                    bestScore = max(bestScore, 0.88f)
+                }
+                if (nTok.contains(qBase) && qBase.length >= 3) {
+                    bestScore = max(bestScore, 0.84f)
+                }
+                if (qPhon.isNotEmpty() && nPhon.isNotEmpty() && qPhon == nPhon && qBase.length >= 3) {
+                    bestScore = max(bestScore, 0.85f)
+                }
+
+                // Typo tolerance via Levenshtein
+                val dist = levenshtein(qTokCollapsed, nTokCollapsed)
+                val maxL = max(qTokCollapsed.length, nTokCollapsed.length)
+                if (maxL > 0) {
+                    val sim = 1.0f - (dist.toFloat() / maxL)
+                    if (dist <= 1 && maxL >= 3) {
+                        bestScore = max(bestScore, 0.82f)
+                    } else if (dist <= 2 && maxL >= 5) {
+                        bestScore = max(bestScore, 0.72f)
+                    } else {
+                        bestScore = max(bestScore, sim * 0.85f)
+                    }
+                }
+            }
+        }
+
+        // 4. Collapsed multi-word Vosk split match ("dad do" -> "daddo" vs "dadu" / "dadoo" -> DD)
+        if (queryTokens.size >= 2) {
+            val qCompPhon = phoneticSkeleton(qCollapsed)
+            for (nTok in nameTokens) {
+                val nTokCollapsed = collapseElongation(nTok)
+                val dist = levenshtein(qCollapsed, nTokCollapsed)
+                val maxL = max(qCollapsed.length, nTokCollapsed.length)
+                if (maxL > 0) {
+                    val sim = 1.0f - dist.toFloat() / maxL
+                    bestScore = max(bestScore, sim * 0.90f)
+                }
+                if (qCompPhon.isNotEmpty() && qCompPhon == phoneticSkeleton(nTok)) {
+                    bestScore = max(bestScore, 0.84f)
+                }
+            }
+        }
+
+        // 5. Phone digit search
+        val cleanQueryDigits = rawQuery.filter { it.isDigit() }
+        if (cleanQueryDigits.length >= 3) {
+            for (phone in phoneNumbers) {
+                val digits = phone.filter { it.isDigit() }
+                if (digits.contains(cleanQueryDigits)) {
+                    bestScore = max(bestScore, 0.92f)
+                }
+            }
+        }
+
+        return bestScore
+    }
+
+    private fun levenshtein(s1: String, s2: String): Int {
+        val dp = Array(s1.length + 1) { IntArray(s2.length + 1) }
+        for (i in 0..s1.length) dp[i][0] = i
+        for (j in 0..s2.length) dp[0][j] = j
+        for (i in 1..s1.length) {
+            for (j in 1..s2.length) {
+                val cost = if (s1[i - 1] == s2[j - 1]) 0 else 1
+                dp[i][j] = minOf(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
+            }
+        }
+        return dp[s1.length][s2.length]
+    }
+}

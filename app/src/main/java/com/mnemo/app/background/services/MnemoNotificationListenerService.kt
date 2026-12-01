@@ -30,11 +30,7 @@ class MnemoNotificationListenerService : NotificationListenerService() {
 
         if (title.isBlank() && bodyText.isBlank()) return
 
-        val fullContent = if (title.isNotBlank() && bodyText.isNotBlank()) {
-            "$title: $bodyText"
-        } else {
-            title.ifBlank { bodyText }
-        }
+        val fullContent = bodyText.ifBlank { title }
 
         val appLabel = try {
             val appInfo = packageManager.getApplicationInfo(pkg, 0)

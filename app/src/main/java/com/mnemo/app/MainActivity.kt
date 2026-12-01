@@ -1,67 +1,128 @@
 package com.mnemo.app
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import com.mnemo.app.background.ingestion.SharedImportRequest
 import com.mnemo.app.navigation.MnemoNavHost
+import com.mnemo.app.ui.components.ObsidianFacetLogo
 import com.mnemo.app.ui.theme.MnemoTheme
+import com.mnemo.core.security.MnemoBiometricManager
+import kotlinx.coroutines.launch
 
 /**
- * Main application activity for Mnemo.
- *
- * Implements Pravee's presentation foundation (Android UI & Application Experience Lead).
- * Requests necessary runtime permissions on first launch for contacts, calls, calendar, and audio.
+ * Main application activity supporting edge-to-edge Obsidian Material 3 UI,
+ * real AndroidX BiometricPrompt lock verification, Share-to-Mnemo intake,
+ * and just-in-time runtime permissions (without upfront permission flooding).
  */
-class MainActivity : ComponentActivity() {
-
-    // All permissions that Mnemo needs for full on-device assistant functionality
-    private val requiredPermissions = buildList {
-        add(Manifest.permission.READ_CONTACTS)
-        add(Manifest.permission.READ_CALL_LOG)
-        add(Manifest.permission.READ_CALENDAR)
-        add(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
-            add(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-    }
-
-    private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            // Permissions granted/denied — the app continues regardless.
-            // Individual features show contextual messages when permissions are missing.
-            android.util.Log.d("MnemoPermissions", "Permission results: $results")
-        }
+class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
-        // Request all runtime permissions upfront so connectors work immediately
-        requestPermissionsIfNeeded()
+        val app = applicationContext as MnemoApplication
+        (app.container.biometricAuthManager as? MnemoBiometricManager)?.attachActivity(this)
         handleIncomingIntent(intent)
 
         setContent {
-            MnemoTheme {
+            val prefsState by app.container.appPreferencesManager.state.collectAsState()
+            var isUnlocked by remember { mutableStateOf(!prefsState.isBiometricLockEnabled) }
+            val scope = rememberCoroutineScope()
+
+            LaunchedEffect(prefsState.isBiometricLockEnabled) {
+                if (prefsState.isBiometricLockEnabled && !isUnlocked) {
+                    val manager = app.container.biometricAuthManager as? MnemoBiometricManager
+                    isUnlocked = manager?.authenticateWithActivity(
+                        activity = this@MainActivity,
+                        title = "Unlock Mnemo",
+                        subtitle = "Verify identity to access encrypted personal memory"
+                    ) ?: true
+                } else if (!prefsState.isBiometricLockEnabled) {
+                    isUnlocked = true
+                }
+            }
+
+            MnemoTheme(
+                darkTheme = prefsState.preferDarkTheme,
+                followSystemTheme = prefsState.followSystemTheme
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MnemoNavHost()
+                    if (isUnlocked) {
+                        MnemoNavHost()
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ObsidianFacetLogo(size = 84.dp)
+                            Spacer(modifier = Modifier.height(24.dp))
+                            Text(
+                                text = "Mnemo Vault Locked",
+                                style = MaterialTheme.typography.headlineMedium
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Your personal memory is protected with Keystore encryption.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(24.dp))
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        val manager = app.container.biometricAuthManager as? MnemoBiometricManager
+                                        isUnlocked = manager?.authenticateWithActivity(
+                                            activity = this@MainActivity,
+                                            title = "Unlock Mnemo",
+                                            subtitle = "Verify identity to access encrypted personal memory"
+                                        ) ?: true
+                                    }
+                                }
+                            ) {
+                                Text("Unlock with Biometrics")
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val app = applicationContext as? MnemoApplication ?: return
+        (app.container.biometricAuthManager as? MnemoBiometricManager)?.attachActivity(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -97,15 +158,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-        }
-    }
-
-    private fun requestPermissionsIfNeeded() {
-        val needed = requiredPermissions.filter { permission ->
-            checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        }
-        if (needed.isNotEmpty()) {
-            permissionLauncher.launch(needed.toTypedArray())
         }
     }
 }

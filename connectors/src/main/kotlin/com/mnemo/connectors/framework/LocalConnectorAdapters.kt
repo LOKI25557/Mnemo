@@ -86,6 +86,19 @@ class InstalledAppsMnemoConnector(private val delegate: InstalledAppsConnector) 
     override suspend fun isPermissionGranted(): Boolean = true
 }
 
+class VoiceCallingMnemoConnector(private val contactsConnector: ContactsConnector) : MnemoConnector {
+    override val descriptor = ConnectorDescriptor(
+        id = "voice_calling",
+        displayName = "Direct Voice Calling",
+        sourceType = DataSourceType.CONTACT,
+        capabilities = setOf(ConnectorCapability.LAUNCH_ACTION),
+        requiredPermissions = listOf("android.permission.CALL_PHONE"),
+        dataSensitivity = DataSensitivity.MEDIUM,
+        limitations = "When granted, saying 'Call Dadu' dials directly; otherwise opens pre-filled phone dialer."
+    )
+    override suspend fun isPermissionGranted(): Boolean = contactsConnector.hasCallPermission()
+}
+
 /**
  * Unconfigured optional cloud connector scaffolds (Gmail, Google Drive, Google Calendar).
  * Never emits placeholder/fake user records; requires real OAuth 2.0 configuration in hybrid builds.
@@ -127,6 +140,7 @@ object DefaultConnectorRegistrar {
         registry.register(NotificationsMnemoConnector(notificationsConnector))
         registry.register(FilesMnemoConnector(filesConnector))
         registry.register(InstalledAppsMnemoConnector(installedAppsConnector))
+        registry.register(VoiceCallingMnemoConnector(contactsConnector))
 
         // Optional OAuth cloud integrations (clearly marked Not Configured)
         registry.register(

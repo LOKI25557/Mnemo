@@ -3,6 +3,7 @@ package com.mnemo.app.ui.home
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,58 +18,61 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Assistant
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Contacts
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mnemo.app.feature.memory.MemoryCard
+import com.mnemo.app.feature.voice.provider.VoiceMode
+import com.mnemo.app.ui.components.ObsidianCircleIconButton
+import com.mnemo.app.ui.components.ObsidianFacetLogo
+import com.mnemo.app.ui.components.ObsidianFloatingVoiceDock
+import com.mnemo.app.ui.components.ObsidianPillFilterChip
 import com.mnemo.app.ui.theme.Emerald500
-import com.mnemo.app.ui.theme.Indigo500
-import com.mnemo.app.ui.theme.Sky400
+import com.mnemo.app.ui.theme.LavenderPastel
+import com.mnemo.app.ui.theme.LavenderSoft
+import com.mnemo.app.ui.theme.ObsidianBorder
+import com.mnemo.app.ui.theme.ObsidianCanvas
+import com.mnemo.app.ui.theme.ObsidianSurface
+import com.mnemo.app.ui.theme.ObsidianSurfaceElevated
+import com.mnemo.app.ui.theme.VioletDeep
+import com.mnemo.app.ui.theme.VioletGlow
+import com.mnemo.app.ui.theme.VioletHero
+import com.mnemo.app.ui.theme.VioletPrimary
+import com.mnemo.core.model.DataSourceType
+import com.mnemo.core.model.ReminderItem
+import com.mnemo.core.model.ReminderStatus
+import java.util.Calendar
 
-data class FeatureCardItem(
-    val title: String,
-    val description: String,
-    val icon: ImageVector,
-    val tag: String,
-    val accentColor: Color,
-    val destination: String
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
@@ -76,168 +80,497 @@ fun HomeScreen(
     onNavigateToMemories: () -> Unit,
     onNavigateToDiagnostics: () -> Unit,
     onNavigateToVoiceTest: () -> Unit = {},
+    onNavigateToActivity: () -> Unit = {},
+    onNavigateToDataSources: () -> Unit = {},
+    onNavigateToPrivacy: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {},
+    onSelectFilter: (DataSourceType?) -> Unit = {},
+    onToggleReminder: (ReminderItem) -> Unit = {},
     onDeleteRecentMemory: (String) -> Unit = {},
     onToggleFloatingBubble: (Boolean) -> Unit = {},
     onRequestOverlayPermission: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {}
 ) {
-    val features = listOf(
-        FeatureCardItem(
-            title = "Assistant Chat",
-            description = "Natural language queries, intent routing, and source-verified answers on local device data.",
-            icon = Icons.Default.Assistant,
-            tag = "On-Device AI",
-            accentColor = Sky400,
-            destination = "chat"
-        ),
-        FeatureCardItem(
-            title = "Encrypted Memories",
-            description = "Explore indexed memories, add new items, or search full-text across encrypted records.",
-            icon = Icons.Default.Psychology,
-            tag = "Encrypted DB",
-            accentColor = Emerald500,
-            destination = "memories"
-        ),
-        FeatureCardItem(
-            title = "Offline Voice Assistant",
-            description = "Test on-device Vosk speech recognition and offline Android text-to-speech synthesis.",
-            icon = Icons.Default.Mic,
-            tag = "Phase 1: Voice (Pravee)",
-            accentColor = Sky400,
-            destination = "voice_test"
-        ),
-        FeatureCardItem(
-            title = "Contacts Integration",
-            description = "Ask questions like \"Find Rahul's phone number\" with zero network transmission.",
-            icon = Icons.Default.Contacts,
-            tag = "Contacts",
-            accentColor = Indigo500,
-            destination = "chat"
-        ),
-        FeatureCardItem(
-            title = "Calendar Schedule",
-            description = "Ask \"What is on my schedule today?\" to inspect upcoming events completely offline.",
-            icon = Icons.Default.CalendarMonth,
-            tag = "Calendar",
-            accentColor = Emerald500,
-            destination = "chat"
-        ),
-        FeatureCardItem(
-            title = "Notifications & Messages",
-            description = "Query local notifications and messages without any cloud telemetry.",
-            icon = Icons.Default.Message,
-            tag = "Messages",
-            accentColor = Color(0xFFA855F7),
-            destination = "chat"
-        ),
-        FeatureCardItem(
-            title = "Offline Documents & Files",
-            description = "Search local files and PDFs without cloud processing.",
-            icon = Icons.Default.Folder,
-            tag = "Documents",
-            accentColor = Color(0xFFF59E0B),
-            destination = "chat"
-        ),
-        FeatureCardItem(
-            title = "Privacy & Diagnostics",
-            description = "Audit hardware Keystore encryption, verified lack of INTERNET permission, and storage status.",
-            icon = Icons.Default.Lock,
-            tag = "Phase 1: Nikhi",
-            accentColor = Color(0xFFEC4899),
-            destination = "diagnostics"
-        )
-    )
+    val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        in 17..21 -> "Good evening"
+        else -> "Late night focus"
+    }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
+    val modeLabel = when (uiState.voiceMode) {
+        VoiceMode.PRIVATE_OFFLINE -> "Private Offline"
+        VoiceMode.ENHANCED_ELEVENLABS -> "Enhanced Voice"
+        VoiceMode.CONVERSATIONAL_AGENT -> "Live Agent"
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // 1. Top Profile & Grid Quick Button (Reference header bar)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            color = ObsidianSurfaceElevated,
+                            border = BorderStroke(1.dp, ObsidianBorder),
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clickable { onNavigateToPrivacy() }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                ObsidianFacetLogo(size = 24.dp)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Loki Assistant",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = Emerald500,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "$greeting · $modeLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ObsidianCircleIconButton(
+                            icon = Icons.Default.Shield,
+                            contentDescription = "Privacy & Encryption",
+                            onClick = onNavigateToPrivacy
+                        )
+                        ObsidianCircleIconButton(
+                            icon = Icons.Default.GridView,
+                            contentDescription = "Settings & Data Sources",
+                            onClick = onNavigateToSettings
+                        )
+                    }
+                }
+            }
+
+            // 2. Editorial Hero Display Title (matches reference bold 2-line display typography)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Your Personal\nMemory",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+
+                    // Quick Ask Loki search bar
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onNavigateToChat() },
+                        shape = RoundedCornerShape(999.dp),
+                        color = ObsidianSurface,
+                        border = BorderStroke(1.dp, ObsidianBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Ask Loki about contacts, calls, files...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = VioletHero.copy(alpha = 0.2f),
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clickable { onNavigateToVoiceTest() }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Mic,
+                                        contentDescription = "Voice Studio",
+                                        tint = LavenderPastel,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Outlined Filter Pill Strip (All [count], Messages, Files, Calendar, Contacts)
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ObsidianPillFilterChip(
+                        label = "All",
+                        count = uiState.totalMemoriesCount,
+                        selected = uiState.selectedFilter == null,
+                        onClick = { onSelectFilter(null) }
+                    )
+                    ObsidianPillFilterChip(
+                        label = "Messages",
+                        selected = uiState.selectedFilter == DataSourceType.MESSAGE,
+                        onClick = { onSelectFilter(DataSourceType.MESSAGE) }
+                    )
+                    ObsidianPillFilterChip(
+                        label = "Files",
+                        selected = uiState.selectedFilter == DataSourceType.FILE,
+                        onClick = { onSelectFilter(DataSourceType.FILE) }
+                    )
+                    ObsidianPillFilterChip(
+                        label = "Calendar",
+                        selected = uiState.selectedFilter == DataSourceType.CALENDAR,
+                        onClick = { onSelectFilter(DataSourceType.CALENDAR) }
+                    )
+                    ObsidianPillFilterChip(
+                        label = "Contacts",
+                        selected = uiState.selectedFilter == DataSourceType.CONTACT,
+                        onClick = { onSelectFilter(DataSourceType.CONTACT) }
+                    )
+                }
+            }
+
+            // 4. Dual Bento Cards (Violet Checklist Card + Schedule / Daily Brief Card)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Left Hero Violet Card: Commitments & Reminders Checklist
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(216.dp)
+                            .clickable { onNavigateToActivity() },
+                        shape = RoundedCornerShape(28.dp),
+                        color = Color.Transparent
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(VioletPrimary, VioletHero)
+                                    )
+                                )
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = "Tasks &\nReminders",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF14111E),
+                                    modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.14f),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.FavoriteBorder,
+                                            contentDescription = null,
+                                            tint = Color(0xFF14111E),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                val displayed = uiState.reminders.take(3)
+                                if (displayed.isEmpty()) {
+                                    BentoChecklistPill(
+                                        label = "Add reminder",
+                                        checked = false,
+                                        onClick = onNavigateToActivity
+                                    )
+                                    BentoChecklistPill(
+                                        label = "Import chat",
+                                        checked = false,
+                                        onClick = onNavigateToMemories
+                                    )
+                                } else {
+                                    displayed.forEach { reminder ->
+                                        BentoChecklistPill(
+                                            label = reminder.title,
+                                            checked = reminder.status == ReminderStatus.COMPLETED,
+                                            onClick = { onToggleReminder(reminder) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right Hero Violet-Indigo Card: Today's Brief & Schedule
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(216.dp)
+                            .clickable { onNavigateToActivity() },
+                        shape = RoundedCornerShape(28.dp),
+                        color = Color.Transparent
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF936DFF), VioletDeep)
+                                    )
+                                )
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "Today's\nDaily Brief",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = if (uiState.todayEvents.isEmpty()) {
+                                            "${uiState.proposedCommitmentsCount} proposed"
+                                        } else {
+                                            "${uiState.todayEvents.size} events today"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LavenderSoft
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.22f),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.CalendarMonth,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = Color.Black.copy(alpha = 0.22f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    val highlight = uiState.todayEvents.firstOrNull()?.title
+                                        ?: "Daily briefing ready"
+                                    Text(
+                                        text = highlight,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Open Activity Hub →",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LavenderPastel
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Full-width Soft Lavender Bento Card (Vault & Connected Sources)
+            item {
+                val activeConnectors = uiState.connectorStatuses.count { it.isEnabled && it.hasPermission }
+                val totalLocalConnectors = uiState.connectorStatuses.count { !it.descriptor.isOnline }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigateToDataSources() },
+                    shape = RoundedCornerShape(28.dp),
+                    color = LavenderPastel
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = ObsidianCanvas,
+                                modifier = Modifier.size(46.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.UploadFile,
+                                        contentDescription = null,
+                                        tint = LavenderPastel,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text(
+                                    text = "${uiState.totalMemoriesCount} Encrypted Memories",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF2D2545)
+                                )
+                                Text(
+                                    text = "Data Sources ($activeConnectors/$totalLocalConnectors active)",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ObsidianCanvas
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = ObsidianCanvas.copy(alpha = 0.1f),
                             modifier = Modifier.size(36.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Default.Shield,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = "Manage Data Sources",
+                                    tint = ObsidianCanvas,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "Mnemo",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
                     }
-                },
-                actions = {
-                    IconButton(onClick = onNavigateToDiagnostics) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = "Diagnostics",
-                            tint = Emerald500
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        }
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 88.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Header
-            item {
-                Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                    Text(
-                        text = "Mnemo",
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Private On-Device AI Assistant",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    PrivacyBadge()
                 }
             }
 
-            // Quick Action Card: Start Chat
+            // 6. Floating Bubble Quick Control Card (Clean Obsidian Bento)
             item {
-                HeroChatActionCard(
-                    onStartChat = onNavigateToChat,
-                    totalMemories = uiState.totalMemoriesCount,
-                    onViewMemories = onNavigateToMemories
-                )
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = ObsidianSurface,
+                    border = BorderStroke(1.dp, ObsidianBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = VioletHero.copy(alpha = 0.2f),
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = VioletGlow,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Floating Loki Overlay",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (uiState.hasOverlayPermission) {
+                                        if (uiState.isFloatingBubbleActive) "Overlay active over apps" else "Ready to summon anywhere"
+                                    } else {
+                                        "Tap switch to grant overlay access"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = uiState.isFloatingBubbleActive,
+                            onCheckedChange = { enabled ->
+                                if (enabled && !uiState.hasOverlayPermission) {
+                                    onRequestOverlayPermission()
+                                } else {
+                                    onToggleFloatingBubble(enabled)
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = VioletHero
+                            )
+                        )
+                    }
+                }
             }
 
-            // Floating Assistant Overlay Control Card
-            item {
-                FloatingAssistantCard(
-                    isActive = uiState.isFloatingBubbleActive,
-                    hasPermission = uiState.hasOverlayPermission,
-                    onToggle = onToggleFloatingBubble,
-                    onRequestPermission = onRequestOverlayPermission,
-                    onOpenAppSettings = onOpenAppSettings
-                )
-            }
-
-            // Recent memories preview if any exist
+            // 7. Recent Memories Preview Section
             if (uiState.recentMemories.isNotEmpty()) {
                 item {
                     Row(
@@ -246,393 +579,69 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Recent Encrypted Memories",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
+                            text = "Recent Memories",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
                         )
-                        OutlinedButton(onClick = onNavigateToMemories) {
-                            Text("View All (${uiState.totalMemoriesCount})")
-                        }
+                        Text(
+                            text = "View All →",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LavenderPastel,
+                            modifier = Modifier.clickable { onNavigateToMemories() }
+                        )
                     }
                 }
-
-                items(uiState.recentMemories, key = { it.id }) { memory ->
+                items(uiState.recentMemories, key = { it.id }) { item ->
                     MemoryCard(
-                        item = memory,
+                        item = item,
                         onDeleteClick = onDeleteRecentMemory
                     )
                 }
             }
-
-            // Feature Sections
-            item {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Capabilities & Modules",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
-
-            items(features) { feature ->
-                FeaturePlaceholderCard(
-                    item = feature,
-                    onClick = {
-                        when (feature.destination) {
-                            "chat" -> onNavigateToChat()
-                            "memories" -> onNavigateToMemories()
-                            "diagnostics" -> onNavigateToDiagnostics()
-                            "voice_test" -> onNavigateToVoiceTest()
-                            else -> onNavigateToChat()
-                        }
-                    }
-                )
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(8.dp))
-                TeamRosterCard()
-                Spacer(modifier = Modifier.height(16.dp))
-            }
         }
+
+        // Centered Floating Dual-Pill Dock ([+] [Ask Loki]) matching the reference UI
+        ObsidianFloatingVoiceDock(
+            onAddClick = onNavigateToMemories,
+            onVoiceClick = onNavigateToChat,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 16.dp)
+        )
     }
 }
 
 @Composable
-private fun FloatingAssistantCard(
-    isActive: Boolean,
-    hasPermission: Boolean,
-    onToggle: (Boolean) -> Unit,
-    onRequestPermission: () -> Unit,
-    onOpenAppSettings: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        border = BorderStroke(1.dp, if (isActive) Sky400.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isActive) Sky400.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Assistant,
-                                contentDescription = null,
-                                tint = if (isActive) Sky400 else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            text = "Floating Assistant Bubble",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (isActive) "Active above other apps" else if (!hasPermission) "Overlay permission required" else "Ready to enable",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isActive) Emerald500 else if (!hasPermission) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if (hasPermission) {
-                    Switch(
-                        checked = isActive,
-                        onCheckedChange = onToggle,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Sky400
-                        )
-                    )
-                } else {
-                    Button(
-                        onClick = onRequestPermission,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Grant", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Keep Mnemo accessible while using other applications. Tap the bubble anytime to query your contacts, calls, meetings, or notes offline.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (!hasPermission) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFF59E0B).copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "Android 13+ Note: If system says 'App was denied access', go to App Info > tap ⋮ (three dots) > 'Allow restricted settings', then enable the switch.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedButton(
-                            onClick = onOpenAppSettings,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
-                            Text("Open App Info", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroChatActionCard(
-    onStartChat: () -> Unit,
-    totalMemories: Int,
-    onViewMemories: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Sky400.copy(alpha = 0.2f),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Chat,
-                            contentDescription = null,
-                            tint = Sky400,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Ask Mnemo",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "$totalMemories local memories ready to query",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = "Ask questions, query offline contacts and calendars, or say \"Remember: <note>\" to store private thoughts.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = onStartChat,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Assistant,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Open Chat")
-                }
-
-                OutlinedButton(
-                    onClick = onViewMemories,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Memories")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrivacyBadge() {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .background(Emerald500, CircleShape)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "Offline-First • Zero Cloud APIs • Encrypted Local Storage",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun FeaturePlaceholderCard(
-    item: FeatureCardItem,
+private fun BentoChecklistPill(
+    label: String,
+    checked: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Black.copy(alpha = 0.22f)
     ) {
         Row(
-            modifier = Modifier
-                .padding(18.dp)
-                .fillMaxWidth(),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = item.accentColor.copy(alpha = 0.15f),
-                modifier = Modifier.size(48.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = null,
-                        tint = item.accentColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Text(
-                            text = item.tag,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = item.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = "Navigate",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                imageVector = if (checked) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (checked) LavenderSoft else Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.size(16.dp)
             )
-        }
-    }
-}
-
-@Composable
-private fun TeamRosterCard() {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Four-Member Development Team Architecture",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "• Loki — AI & Intelligence Lead (:intelligence)\n" +
-                       "• Pravee — Android UI & Presentation Lead (:app)\n" +
-                       "• Dadu — Android System Connectors Lead (:connectors)\n" +
-                       "• Nikhi — Database & Security Lead (:core:database, :core:security)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

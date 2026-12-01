@@ -21,4 +21,14 @@ interface ContactsConnector {
      * Retrieves full contact details for a specific contact identifier.
      */
     suspend fun getContactById(id: String): MemoryItem?
+
+    /**
+     * Checks if direct CALL_PHONE permission is granted.
+     */
+    fun hasCallPermission(): Boolean = false
+
+    /**
+     * Places a call (with ACTION_CALL when CALL_PHONE is granted, or opens ACTION_DIAL pre-filled).
+     */
+    suspend fun placeCall(phoneNumber: String): Boolean = false
 }

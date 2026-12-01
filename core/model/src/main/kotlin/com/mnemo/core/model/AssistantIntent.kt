@@ -5,6 +5,7 @@ package com.mnemo.core.model
  */
 enum class AssistantIntent {
     FIND_CONTACT,
+    CALL_CONTACT,
     SHOW_CALENDAR_EVENTS,
     SEARCH_MESSAGES,
     OPEN_APPLICATION,

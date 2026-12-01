@@ -134,11 +134,24 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 8. Contact lookup: "Find Rahul's number", "get dadu number", "Do I have a contact named Rhaul?", "Who is Rahul", "call dadu"
+        // 7b. Direct Phone Call placement: "Call Dadu", "Dial Rahul", "Ring Mom", "Phone Dadu please"
+        if (isDirectCallCommand(lower)) {
+            val callTarget = extractDirectCallTarget(lower)
+            if (!callTarget.isNullOrBlank()) {
+                return AssistantCommand(
+                    rawQuery = rawQuery,
+                    intent = AssistantIntent.CALL_CONTACT,
+                    arguments = mapOf("query" to callTarget),
+                    confidenceScore = 0.96f,
+                    entities = listOf(EntityMatch(name = "person_name", value = callTarget, confidence = 0.96f))
+                )
+            }
+        }
+
+        // 8. Contact lookup: "Find Rahul's number", "get dadu number", "Do I have a contact named Rhaul?", "Who is Rahul"
         val contactName = extractContactName(lower)
         val hasExplicitContactWord = lower.contains("phone") || lower.contains("contact") ||
             lower.contains("who is") || lower.startsWith("who's") ||
-            lower.startsWith("call ") || lower.startsWith("dial ") ||
             (lower.contains("number") && !lower.contains("calculator") && !lower.contains("file")) ||
             (lower.startsWith("find") && (lower.contains("'s") || lower.contains("number") || lower.contains("phone"))) ||
             (lower.startsWith("get") && (lower.contains("number") || lower.contains("phone") || lower.contains("contact")))
@@ -220,29 +233,68 @@ class RuleBasedCommandParser {
         return null
     }
 
+    private fun isDirectCallCommand(lower: String): Boolean {
+        if (lower.contains("history") || lower.contains("missed call") || lower.contains("last call") ||
+            lower.contains("who called") || (lower.contains("when") && lower.contains("call"))) {
+            return false
+        }
+        return lower.startsWith("call ") ||
+            lower.startsWith("dial ") ||
+            lower.startsWith("ring ") ||
+            lower.startsWith("phone ") ||
+            lower.contains("make a call to ") ||
+            lower.contains("place a call to ") ||
+            lower.contains("call to ")
+    }
+
+    private fun extractDirectCallTarget(lower: String): String? {
+        val stripped = lower
+            .trim()
+            .trimEnd('.', '!', '?')
+            .removePrefix("please ")
+            .removePrefix("can you ")
+            .removePrefix("could you ")
+            .removePrefix("make a call to ")
+            .removePrefix("place a call to ")
+            .removePrefix("call to ")
+            .removePrefix("call ")
+            .removePrefix("dial ")
+            .removePrefix("ring ")
+            .removePrefix("phone ")
+            .trim()
+
+        val cleaned = cleanSpokenNameCandidate(stripped)
+        val digitsOnly = stripped.filter { it.isDigit() || it == '+' }
+        if (digitsOnly.count { it.isDigit() } >= 7) {
+            return digitsOnly
+        }
+        return if (cleaned.isNotBlank() && isValidName(cleaned)) capitalizeWords(cleaned) else null
+    }
+
     private fun extractContactName(query: String): String? {
         val lower = query.lowercase(Locale.ROOT).trim().trimEnd('.', '!', '?')
 
-        // Strategy 1: Explicit patterns like "contact named X", "number of X", "phone for X", "call X", "who is X"
+        // Strategy 1: Explicit patterns like "contact named X", "number of his mama", "phone for X", "who is X"
         val explicitPatterns = listOf(
             Regex("""(?:contact named|named)\s+([A-Za-z0-9_'\s]+)"""),
             Regex("""(?:find|get|show|fetch)\s+([A-Za-z0-9_]+)(?:'s|\s+phone|\s+number)"""),
             Regex("""(?:phone number of|mobile number of|number of|contact of|details of|info of)\s+([A-Za-z0-9_'\s]+)"""),
             Regex("""(?:phone number for|mobile number for|number for|contact for)\s+([A-Za-z0-9_'\s]+)"""),
-            Regex("""(?:who is|who's|who is a)\s+([A-Za-z0-9_'\s]+)"""),
-            Regex("""(?:call|dial)\s+([A-Za-z0-9_'\s]+)""")
+            Regex("""(?:who is|who's|who is a)\s+([A-Za-z0-9_'\s]+)""")
         )
 
         for (pattern in explicitPatterns) {
             val match = pattern.find(lower)
-            val candidate = match?.groupValues?.getOrNull(1)?.trim()?.trimEnd('.', '!', '?')
-            if (candidate != null && isValidName(candidate)) {
+            val candidate = match?.groupValues?.getOrNull(1)?.let { cleanSpokenNameCandidate(it) }
+            if (!candidate.isNullOrBlank() && isValidName(candidate)) {
                 return capitalizeWords(candidate)
             }
         }
 
-        // Strategy 2: Strip conversational prefixes and contact suffixes
+        // Strategy 2: Strip conversational prefixes, filler speech words, and contact suffixes
         var cleaned = lower
+            .replace(Regex("""^(?:a|an|the|uh|um|hey|ok|okay)\s+"""), "")
+            .trim()
         val prefixes = listOf(
             "can you please find", "can you find", "could you find",
             "do i have a contact named", "do i have contact for", "do i have a contact for",
@@ -266,27 +318,44 @@ class RuleBasedCommandParser {
             }
         }
 
-        val suffixes = listOf(
-            "'s phone number", "'s mobile number", "'s cell number",
-            "'s number", "'s contact", "'s phone", "'s mobile", "'s details", "'s info", "'s",
-            " phone number", " mobile number", " cell number",
-            " number", " contact", " phone", " mobile", " details", " info"
-        )
-
-        for (suffix in suffixes) {
-            if (cleaned.endsWith(suffix)) {
-                cleaned = cleaned.removeSuffix(suffix).trim()
-                break
-            }
-        }
-
-        cleaned = cleaned.removePrefix("the ").removePrefix("a ").trim()
+        cleaned = cleanSpokenNameCandidate(cleaned)
 
         if (cleaned.isNotBlank() && isValidName(cleaned)) {
             return capitalizeWords(cleaned)
         }
 
         return null
+    }
+
+    private fun cleanSpokenNameCandidate(raw: String): String {
+        var s = raw.lowercase(Locale.ROOT).trim().trimEnd('.', '!', '?')
+        val suffixes = listOf(
+            "'s phone number", "'s mobile number", "'s cell number",
+            "'s number", "'s contact", "'s phone", "'s mobile", "'s details", "'s info", "'s",
+            " phone number", " mobile number", " cell number",
+            " number", " contact", " phone", " mobile", " details", " info",
+            " please", " now", " on phone"
+        )
+        var changed = true
+        while (changed) {
+            changed = false
+            for (suffix in suffixes) {
+                if (s.endsWith(suffix)) {
+                    s = s.removeSuffix(suffix).trim()
+                    changed = true
+                }
+            }
+        }
+
+        val leadingStopTokens = setOf("the", "a", "an", "my", "his", "her", "their", "our", "these", "those", "this", "of", "to", "for", "at")
+        val tokens = s.split(Regex("""\s+""")).toMutableList()
+        while (tokens.size > 1 && tokens.first() in leadingStopTokens) {
+            tokens.removeAt(0)
+        }
+        while (tokens.size > 1 && tokens.last() in setOf("please", "now", "pls")) {
+            tokens.removeAt(tokens.lastIndex)
+        }
+        return tokens.joinToString(" ").trim()
     }
 
     private fun extractCallTarget(query: String): String? {

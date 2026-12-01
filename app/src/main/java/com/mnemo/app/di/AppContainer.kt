@@ -5,6 +5,7 @@ import com.mnemo.app.BuildConfig
 import com.mnemo.app.feature.bubble.BubbleOverlayController
 import com.mnemo.app.feature.bubble.DefaultBubbleOverlayController
 import com.mnemo.app.feature.bubble.OverlayPermissionManager
+import com.mnemo.app.feature.settings.AppPreferencesManager
 import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.app.feature.voice.provider.ConversationalAgentBridge
 import com.mnemo.app.feature.voice.provider.FlavorVoiceDependencies
@@ -72,6 +73,7 @@ import com.mnemo.intelligence.router.ToolRegistry
 import com.mnemo.intelligence.router.ToolRouter
 import com.mnemo.intelligence.semantic.EmbeddingIndexManager
 import com.mnemo.intelligence.semantic.LocalEmbeddingEngine
+import com.mnemo.intelligence.tools.CallContactTool
 import com.mnemo.intelligence.tools.FindContactTool
 import com.mnemo.intelligence.tools.FindFilesTool
 import com.mnemo.intelligence.tools.OpenAppTool
@@ -308,6 +310,7 @@ class AppContainer(val context: Context) {
     val toolRegistry: ToolRegistry by lazy {
         ToolRegistry().apply {
             register(FindContactTool(contactsConnector))
+            register(CallContactTool(contactsConnector))
             register(ViewCallHistoryTool(callLogConnector))
             register(UpcomingEventsTool(calendarConnector))
             register(OpenAppTool(installedAppsConnector))
@@ -374,6 +377,10 @@ class AppContainer(val context: Context) {
     // 5. Voice Subsystem (Offline Vosk/TTS + Optional Hybrid ElevenLabs TTS & ConvAI)
     val voiceConsentManager: VoiceConsentManager by lazy {
         VoiceConsentManager(context)
+    }
+
+    val appPreferencesManager: AppPreferencesManager by lazy {
+        AppPreferencesManager(context)
     }
 
     val voicePrivacyGateway: VoicePrivacyGateway by lazy {

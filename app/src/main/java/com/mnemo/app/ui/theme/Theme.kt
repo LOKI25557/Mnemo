@@ -7,42 +7,53 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Sky400,
-    onPrimary = Slate900,
-    primaryContainer = Slate800,
-    onPrimaryContainer = Sky400,
-    secondary = Indigo500,
-    onSecondary = Color.White,
-    background = Slate900,
-    onBackground = Slate200,
-    surface = Slate800,
-    onSurface = Slate200,
-    surfaceVariant = Slate700,
-    onSurfaceVariant = Slate400
+private val ObsidianDarkColorScheme = darkColorScheme(
+    primary = VioletGlow,
+    onPrimary = ObsidianCanvas,
+    primaryContainer = VioletHero,
+    onPrimaryContainer = Color.White,
+    secondary = LavenderPastel,
+    onSecondary = ObsidianCanvas,
+    secondaryContainer = Color(0xFF2B273A),
+    onSecondaryContainer = LavenderSoft,
+    tertiary = LavenderPastel,
+    background = ObsidianCanvas,
+    onBackground = ObsidianTextPrimary,
+    surface = ObsidianSurface,
+    onSurface = ObsidianTextPrimary,
+    surfaceVariant = ObsidianSurfaceElevated,
+    onSurfaceVariant = ObsidianTextSecondary,
+    outline = ObsidianBorder,
+    outlineVariant = Color(0xFF2A2A32)
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Indigo600,
+private val LavenderLightColorScheme = lightColorScheme(
+    primary = VioletHero,
     onPrimary = Color.White,
-    primaryContainer = Slate200,
-    onPrimaryContainer = Indigo600,
-    secondary = Sky400,
-    onSecondary = Slate900,
-    background = Color(0xFFF8FAFC),
-    onBackground = Slate900,
+    primaryContainer = LavenderSoft,
+    onPrimaryContainer = Color(0xFF1D103D),
+    secondary = VioletPrimary,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEDE9FE),
+    onSecondaryContainer = Color(0xFF2E1065),
+    background = Color(0xFFF8F7FC),
+    onBackground = Color(0xFF141318),
     surface = Color.White,
-    onSurface = Slate900,
-    surfaceVariant = Slate200,
-    onSurfaceVariant = Slate600
+    onSurface = Color(0xFF141318),
+    surfaceVariant = Color(0xFFEEEBF8),
+    onSurfaceVariant = Color(0xFF5B586B),
+    outline = Color(0xFFDCD8EE),
+    outlineVariant = Color(0xFFE7E4F4)
 )
 
 @Composable
 fun MnemoTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
+    followSystemTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val useDark = if (followSystemTheme) isSystemInDarkTheme() else darkTheme
+    val colorScheme = if (useDark) ObsidianDarkColorScheme else LavenderLightColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,

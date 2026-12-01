@@ -29,6 +29,45 @@ class AndroidContactsConnector(
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    override fun hasCallPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * Places a call immediately when CALL_PHONE is granted, or opens the pre-filled phone dialer
+     * via ACTION_DIAL otherwise.
+     */
+    override suspend fun placeCall(phoneNumber: String): Boolean {
+        val sanitized = phoneNumber.filter { it.isDigit() || it == '+' }.trim()
+        if (sanitized.isBlank()) return false
+        val action = if (hasCallPermission()) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        val intent = Intent(action, Uri.fromParts("tel", sanitized, null)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            if (action == Intent.ACTION_CALL) {
+                try {
+                    context.startActivity(
+                        Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", sanitized, null)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            } else {
+                false
+            }
+        }
+    }
+
     override suspend fun searchContacts(query: String): List<MemoryItem> {
         if (!hasPermission() || query.isBlank()) {
             return emptyList()
@@ -120,7 +159,8 @@ class AndroidContactsConnector(
 
                     if (id.isNotBlank()) {
                         val builder = contactMap.getOrPut(id) { ContactBuilder(id, name) }
-                        if (number.isNotBlank() && !builder.phoneNumbers.contains(number)) {
+                        if (number.isNotBlank() && !builder.rawNumbers.contains(number)) {
+                            builder.rawNumbers.add(number)
                             val label = getPhoneTypeLabel(type, customLabel)
                             builder.phoneNumbers.add(if (label.isNotBlank()) "$label: $number" else number)
                         }
@@ -173,65 +213,8 @@ class AndroidContactsConnector(
         }
     }
 
-    /**
-     * Computes similarity score between 0.0 and 1.0 for contact name and number against user query.
-     */
     private fun calculateMatchScore(query: String, contact: ContactBuilder): Float {
-        val q = query.lowercase(Locale.ROOT)
-        val name = contact.name.lowercase(Locale.ROOT)
-
-        // 1. Exact match
-        if (name == q) return 1.0f
-
-        // 2. Direct prefix or suffix match
-        if (name.startsWith(q) || name.endsWith(q)) return 0.92f
-
-        // 3. Substring match
-        if (name.contains(q)) return 0.85f
-
-        // 4. Token / Word match (e.g. query matches first name or last name)
-        val nameTokens = name.split(Regex("""[\s,.-]+"""))
-        for (token in nameTokens) {
-            if (token == q) return 0.95f
-            if (token.startsWith(q)) return 0.88f
-            if (token.contains(q) && q.length >= 3) return 0.80f
-        }
-
-        // 5. Phone number match
-        val cleanQueryDigits = q.filter { it.isDigit() }
-        if (cleanQueryDigits.length >= 3) {
-            for (phone in contact.phoneNumbers) {
-                val digits = phone.filter { it.isDigit() }
-                if (digits.contains(cleanQueryDigits)) return 0.90f
-            }
-        }
-
-        // 6. Fuzzy nearest match via Levenshtein distance on full name and individual tokens
-        var bestFuzzyScore = 0.0f
-        val fullNameDist = computeLevenshteinDistance(q, name)
-        val maxLen = max(q.length, name.length)
-        if (maxLen > 0) {
-            val similarity = 1.0f - (fullNameDist.toFloat() / maxLen)
-            bestFuzzyScore = max(bestFuzzyScore, similarity)
-        }
-
-        for (token in nameTokens) {
-            if (token.length >= 3) {
-                val dist = computeLevenshteinDistance(q, token)
-                val tokenMax = max(q.length, token.length)
-                val tokenSim = 1.0f - (dist.toFloat() / tokenMax)
-                // Boost for 1 or 2 character typos on single words
-                if (dist <= 1 && q.length >= 4) {
-                    bestFuzzyScore = max(bestFuzzyScore, 0.82f)
-                } else if (dist <= 2 && q.length >= 5) {
-                    bestFuzzyScore = max(bestFuzzyScore, 0.72f)
-                } else {
-                    bestFuzzyScore = max(bestFuzzyScore, tokenSim * 0.85f)
-                }
-            }
-        }
-
-        return bestFuzzyScore
+        return ContactNameMatcher.score(query, contact.name, contact.phoneNumbers)
     }
 
     private fun computeLevenshteinDistance(s1: String, s2: String): Int {
@@ -272,6 +255,7 @@ class AndroidContactsConnector(
         val id: String,
         val name: String,
         val phoneNumbers: MutableList<String> = mutableListOf(),
+        val rawNumbers: MutableList<String> = mutableListOf(),
         val emails: MutableList<String> = mutableListOf()
     ) {
         fun toMemoryItem(): MemoryItem {
@@ -296,7 +280,10 @@ class AndroidContactsConnector(
                 title = name,
                 content = contentDetails,
                 personName = name,
-                sourceUri = "content://contacts/people/$id"
+                sourceUri = "content://contacts/people/$id",
+                metadata = buildMap {
+                    rawNumbers.firstOrNull()?.let { put("primaryPhone", it) }
+                }
             )
         }
     }

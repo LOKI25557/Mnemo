@@ -1,5 +1,6 @@
 package com.mnemo.connectors
 
+import com.mnemo.connectors.contacts.ContactNameMatcher
 import com.mnemo.connectors.files.FileContentUtils
 import com.mnemo.connectors.framework.CapabilityResolver
 import com.mnemo.connectors.framework.ConnectorManager
@@ -143,5 +144,16 @@ class ConnectorsUnitTest {
 
         assertFalse(PermissionPolicy.isCloudPermitted(cloudConnector.descriptor, isHybridFlavor = false, cloudEnabledByUser = true))
         assertTrue(PermissionPolicy.isCloudPermitted(cloudConnector.descriptor, isHybridFlavor = true, cloudEnabledByUser = true))
+    }
+
+    @Test
+    fun contactNameMatcherHandlesVoskPhoneticSpellingsAndEmojis() {
+        assertTrue(ContactNameMatcher.score("dadu", "Dadu 🫵 🫵") >= 0.9f)
+        assertTrue(ContactNameMatcher.score("dadoo", "Dadu 🫵 🫵") >= 0.8f)
+        assertTrue(ContactNameMatcher.score("dad do", "Dadu") >= 0.8f)
+        assertTrue(ContactNameMatcher.score("dadu", "SciX: Daduuu") >= 0.85f)
+        assertTrue(ContactNameMatcher.score("mums", "Mum ❤️") >= 0.9f)
+        assertTrue(ContactNameMatcher.score("his mama", "Mama") >= 0.9f)
+        assertTrue(ContactNameMatcher.score("dadu", "Random Person") < 0.45f)
     }
 }
