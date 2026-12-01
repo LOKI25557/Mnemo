@@ -70,3 +70,7 @@ captures/
 # Caches and native build artifacts
 .cxx/
 .kotlinc/
+.kotlin/
+
+# Downloaded model archives
+*.zip
