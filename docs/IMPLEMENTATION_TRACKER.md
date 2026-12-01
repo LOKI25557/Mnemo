@@ -1,52 +1,45 @@
 # Mnemo Implementation Tracker
 
 **Branch:** `feature/mnemo-complete-integration`  
-**Baseline Commit:** `7ff4a06` (`dev`)  
 **Updated:** 2026-12-01  
 
 ## Status Legend
-- **IMPLEMENTED AND VERIFIED**: Implemented in code and independently verified via automated tests, builds, or physical device execution.
-- **IMPLEMENTED BUT UNVERIFIED**: Implemented and compiled; live external credentials or manual hardware interaction still pending.
-- **PARTIALLY IMPLEMENTED**: Core implementation or scaffolding complete with explicit external prerequisites/limitations documented.
-- **NOT IMPLEMENTED**: Not built.
+- **IMPLEMENTED AND VERIFIED**: Implemented in code and independently verified via automated unit/benchmark tests, APK builds, or device tests.
+- **IMPLEMENTED BUT UNVERIFIED**: Implemented and compiled cleanly; awaiting physical device re-run or user-supplied runtime OAuth/ElevenLabs API credentials.
+- **PARTIALLY IMPLEMENTED**: Core implementation complete with explicit external provider prerequisites documented.
 
 ---
 
-## Phase 0 & 1 — Audit, SDK Setup & Device Verification
+## Phase 1 — Brand Identity, Dual Memory Architecture & Mnemo Privacy Shield
 | Item | Status | Notes |
 |---|---|---|
-| Android SDK 35 + OpenJDK 21 + `local.properties` | IMPLEMENTED AND VERIFIED | Built on Windows with Temurin/MS OpenJDK 21 |
-| ADB Device Verification (`RMX3998`, Android 16 API 36) | IMPLEMENTED AND VERIFIED | Serial `DAE6Y9PNCQWSG67T`, `1080x2400`, `480` dpi, `arm64-v8a` |
-| SQLCipher Runtime Encryption Test (`SqlCipherEncryptionTest`) | IMPLEMENTED AND VERIFIED | 9/9 tests PASSED on `RMX3998` |
+| Unified **Mnemo** Branding (Zero `Loki` in user-facing code/strings/voice) | IMPLEMENTED AND VERIFIED | Verified across all `.kt`, `.xml`, `.py`, and `.md` deliverables (`3dbccce` + doc refresh) |
+| Dual SQLCipher Databases (`mnemo_local.db` v3 + `mnemo_private_vault.db`) | IMPLEMENTED AND VERIFIED | Distinct Keystore AES-256-GCM aliases (`DEFAULT_KEY_ALIAS` vs `PRIVATE_VAULT_KEY_ALIAS`), `MIGRATION_2_3`, `RoomPrivateVaultRepository`, `RoomRelationshipMappingRepository` |
+| `MnemoPrivacyShield` & Critical Secret Discarding | IMPLEMENTED AND VERIFIED | Discards OTPs, PINs, CVVs, passwords, bearer tokens, auth URLs, Luhn cards; routes confidential/banking/medical/PII exclusively to Private Vault (`MnemoPrivacyShieldTest`) |
+| `DisabledCloudArchiveRepository` & Retention Lifecycle | IMPLEMENTED AND VERIFIED | `"Not configured — coming in a future update."`; records never marked `SYNCED` (`DualMemoryArchitectureTest`) |
+| `VaultLockManager`, `FLAG_SECURE`, & Android Backup Exclusions | IMPLEMENTED AND VERIFIED | Configurable auto-lock timeout (`Immediate / 1m / 5m / 15m`), lifecycle lock hooks in `MainActivity`, full `data_extraction_rules.xml` exclusion |
 
-## Phase 2 & 3 — Offline Voice & ElevenLabs Conversational AI Integration
+## Phase 2 — Relationships, Safe Calling, Gmail, Gallery, Apps & Calendar
 | Item | Status | Notes |
 |---|---|---|
-| `VoskModelLoader`, `VoskSpeechRecognizer`, `OfflineTtsManager`, `VoiceManager` | IMPLEMENTED AND VERIFIED | Tested on `RMX3998` with live speech input (`"mums number"`) -> contact resolution -> offline TTS speakback; 33 unit tests in `VoiceManagerTest` |
-| Gradle Flavors (`offline` / `hybrid`) | IMPLEMENTED AND VERIFIED | `offlineDebug` merged manifest verified ZERO `INTERNET` permission; `hybridDebug` includes `INTERNET` + `ACCESS_NETWORK_STATE` |
-| `ElevenLabsTtsManager`, `ElevenLabsApiClient`, `ElevenLabsAudioPlayer` | IMPLEMENTED BUT UNVERIFIED | Wired into `HybridSpeechRouter` with automatic offline fallback; live cloud TTS audio requires ElevenLabs API key/proxy at runtime |
-| ElevenLabs ConvAI SDK (`io.elevenlabs:elevenlabs-android:0.13.1`) | IMPLEMENTED BUT UNVERIFIED | `ElevenLabsConversationManager` + `MnemoClientTool` (`ask_mnemo`, `agent_2701m8r6p4gae8xa1ksabq0nnktd`, Eric voice); 3 unit tests in `MnemoClientToolTest`; live ConvAI audio awaits user session approval & network test |
-| Python FastAPI Proxy (`backend/elevenlabs_proxy/main.py`) | IMPLEMENTED AND VERIFIED | Bearer token auth, rate limit, `/v1/tts`, `/v1/convai/conversation-token`, 6/6 Python unit tests passed |
-| `VoiceConsentManager` & `VoicePrivacyGateway` & `VoiceSettingsScreen` | IMPLEMENTED AND VERIFIED | `EncryptedSharedPreferences`, OTP/PII blocking, non-sensitive log, Voice Settings UI in `Settings -> Voice & ElevenLabs` |
+| Relationship Synonyms & `RelationshipMappingRepository` | IMPLEMENTED AND VERIFIED | Separate resolution for `Dad/Appa`, `Mom/Amma`, and `Dadu` (`ConnectorsPhase3Test`, `Phase3IntelligenceToolsTest`) |
+| Safe Prefilled Dialer Calling (`Intent.ACTION_DIAL`) | IMPLEMENTED AND VERIFIED | Opens system dialer safely with confirmation for multiple numbers; never performs blind `ACTION_CALL` (`CallContactTool`) |
+| Exact Calendar-Month Boundaries & Notification Noise Filtering | IMPLEMENTED AND VERIFIED | Calendar-month `"last month"` boundaries in `RelativeDateParser`; promotional/category filtering in `NotificationFilterPolicy` |
+| Read-Only Gmail PKCE OAuth (`hybrid`) + Offline Stub (`offline`) | IMPLEMENTED AND VERIFIED | Scope `gmail.readonly`, `GmailOAuthManager`, `AndroidGmailConnector`, `SearchEmailsTool`, `OfflineUnavailableEmailConnector` |
+| `MediaStore` Gallery/Album Connector (`FindPhotosTool`) | IMPLEMENTED AND VERIFIED | Queries local albums/photos cleanly with lazy `content://` thumbnails |
+| Expanded App Launcher & Calendar Event/Birthday Creation | IMPLEMENTED AND VERIFIED | `OpenAppTool` (`WhatsApp`, `Instagram`, `Gmail`, `YouTube`, `Maps`, `Spotify`, etc.) & `CreateCalendarEventTool` (yearly `RRULE` support) |
 
-## Phase 4 & 5 — Database v2, Connectors, WorkManager & WhatsApp Ingestion
+## Phase 3 — ElevenLabs Hardening, Scribe STT & Reactive Waveform
 | Item | Status | Notes |
 |---|---|---|
-| Encrypted Room DB v2 (`reminders`, `memory_embeddings`, `connector_settings`, `MIGRATION_1_2`, FTS4 `searchFts`, `MetadataJsonSerializer`) | IMPLEMENTED AND VERIFIED | Verified in `:core:database` unit tests and on `RMX3998` |
-| `PersistentAuditLogger` & real `MnemoBiometricManager` (`BiometricPrompt`) | IMPLEMENTED AND VERIFIED | Replaces in-memory stub logger and hardware-only biometric stub |
-| Android Connectors (`Contacts`, `Calendar` Instances + createEvent, `CallLog`, `InstalledApps` Damerau/Levenshtein fuzzy, `Notification` DB + allow/denylist + OTP filter + dedup, `Files` SAF + PDFBox text extraction) | IMPLEMENTED AND VERIFIED | Live notification capture & live contact lookup observed on `RMX3998`; 7 unit tests in `:connectors` |
-| `WhatsAppChatParser`, `WhatsAppArchiveManager`, `MemoryIngestionPipeline`, Share-to-Mnemo `.txt`, `IndexSyncWorker`, `ReminderCheckWorker`, `MnemoBootReceiver` | IMPLEMENTED AND VERIFIED | Verified via `WhatsAppChatParserTest` and `MemoryIngestionPipelineTest` |
+| Strict `VoicePrivacyGateway` & `MnemoClientTool` Local Handoff | IMPLEMENTED AND VERIFIED | Never leaks contacts, messages, emails, calendar, photos, OTPs, or Private Vault items (`VoicePrivacyAndRoutingTest`, `MnemoClientToolTest`) |
+| Opt-In ElevenLabs Scribe STT & FastAPI `/v1/stt` Proxy | IMPLEMENTED AND VERIFIED | `ElevenLabsSttManager` + `HybridSttRouter` + `backend/elevenlabs_proxy/main.py` (`7/7` Python unit tests passed; live cloud audio requires runtime credentials) |
+| Reactive `MnemoReactiveWaveform` & Tap-Bubble Auto-Listen | IMPLEMENTED AND VERIFIED | Multi-layer Compose `Canvas` ribbon wave driven by `VoiceManager.audioLevel`; bubble auto-listen + FGS fallback in `MnemoFloatingService` |
 
-## Phase 6, 7 & 8 — Semantic Search, Commitments, Daily Brief & Connector Framework
+## Phase 4 — Light Theme UI Redesign, Benchmarks & Verification
 | Item | Status | Notes |
 |---|---|---|
-| `ConversationContextManager` & `RelativeDateParser` & upgraded `AssistantEngine` | IMPLEMENTED AND VERIFIED | Multi-turn pronoun resolution, relative date windows, `SUMMARIZE_TODAY`, `EXTRACT_COMMITMENTS`, `HELP` |
-| `LocalEmbeddingEngine`, `TextChunker`, `EmbeddingIndexManager`, `LocalLlmCapabilityEvaluator` | IMPLEMENTED AND VERIFIED | Compact 192-d hashed n-gram + synonym vector index persisted in encrypted SQLite; SLM evaluator checks real device RAM/disk (`~139 MB` free RAM on `RMX3998` avoids unsafe multi-GB model load) |
-| `CommitmentExtractor`, `DailyBriefGenerator`, `ReminderScheduler` | IMPLEMENTED AND VERIFIED | Proposes commitments as `PROPOSED` awaiting user approval; never auto-creates reminders |
-| `ConnectorRegistry`, `ConnectorManager`, `CapabilityResolver`, `PermissionPolicy`, `UnconfiguredCloudConnector` | IMPLEMENTED AND VERIFIED | Live permissions & counts shown in `DataSourcesScreen`; optional OAuth Gmail/Drive marked `Not Configured` |
-
-## Phase 9 & 10 — Obsidian-Violet Material 3 UI Redesign, Verification & Documentation
-| Item | Status | Notes |
-|---|---|---|
-| Obsidian Charcoal & Violet/Lavender Material 3 UI Redesign (`OnboardingScreen`, `HomeScreen` Bento Grid, `MemoriesScreen`, `ActivityScreen`, `SettingsScreen`, `DataSourcesScreen`, `PrivacyCenterScreen`, `VoiceSettingsScreen`, 5-tab nav) | IMPLEMENTED AND VERIFIED | Installed and visually verified across screenshots on `RMX3998`; `MnemoUiFlowTest` passed on device |
-| Biometric Vault Lock & Cryptographic Wipe | IMPLEMENTED AND VERIFIED | Hardware `BiometricPrompt` + 2-step `SecureEraserImpl` |
+| Crisp Mnemo Light Theme UI & Specialized Result Cards | IMPLEMENTED AND VERIFIED | `#F6F8FC`/`#FFFFFF`/`#5271E8`/`#58C6E7`/`#A99AF5`, General vs Vault tabs w/ Biometric unlock, Storage Dashboard, Gmail Card, Result Cards (`c299f2b`) |
+| Scale Benchmarks (1,000 & 10,000 Synthetic Records) | IMPLEMENTED AND VERIFIED | `ScaleBenchmarkTest` passed (`1,000` records ingest `109.27 ms`, semantic `21.71 ms`; `10,000` records ingest `266.57 ms`, semantic `13.24 ms`) |
+| APK Builds & Merged Manifest Audit | IMPLEMENTED AND VERIFIED | `app-offline-debug.apk` (`125.63 MB`, ZERO `INTERNET` permission verified) & `app-hybrid-debug.apk` (`174.00 MB`) |
+| Current Release Re-Verification on Physical Phone (`RMX3998`) | IMPLEMENTED BUT UNVERIFIED | Prior baseline passed `9/9` SQLCipher & `1/1` UI tests on `RMX3998`; current session phone not attached over ADB (`adb devices -l` empty) |

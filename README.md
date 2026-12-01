@@ -44,7 +44,7 @@
 
 | Developer | Role | Assigned Modules & Scope |
 |---|---|---|
-| **Loki** | AI & Intelligence Lead | `:intelligence` (Rule-based intent parser, tool registry, router, retrieval orchestrator, evaluation datasets) |
+| **AI Lead** | AI & Intelligence Lead (Mnemo Intelligence) | `:intelligence` (Intent parser, relationship mapping, tool registry, semantic vector search, retrieval orchestrator, benchmarks) |
 | **Pravee** | Android UI & Application Experience Lead | `:app` (Jetpack Compose UI, Navigation, MainActivity, floating bubble overlay, voice UI, answer cards) |
 | **Dadu** | Android System Connectors Lead | `:connectors` (Contacts Provider, Calendar Provider, Notification listener, Files, Installed apps, permission adapters) |
 | **Nikhi** | Database & Security Lead | `:core:database`, `:core:security` (Room database, SQLCipher integration, DAOs, crash-safe migration, Keystore, BiometricPrompt, audit logging, secure wipe) |
@@ -87,11 +87,11 @@ Mnemo/
 │       ├── LocalAuditLogger.kt
 │       └── SecureEraserImpl.kt <- Multi-layer cryptographic erasure
 │
-├── intelligence/               <- AI & Tool Router (Loki)
+├── intelligence/               <- Mnemo Intelligence & Tool Router
 │   ├── intent/                 <- RuleBasedCommandParser
 │   ├── router/                 <- ToolRouter, ToolRegistry
-│   ├── tools/                  <- FindContactTool, UpcomingEventsTool, etc.
-│   └── retrieval/              <- RetrievalOrchestrator
+│   ├── tools/                  <- FindContactTool, CallContactTool, CreateCalendarEventTool, SearchEmailsTool, FindPhotosTool, etc.
+│   └── retrieval/              <- RetrievalOrchestrator & Semantic Vectors
 │
 ├── connectors/                 <- Android System Connectors (Dadu)
 │   ├── contacts/               <- AndroidContactsConnector
@@ -109,7 +109,7 @@ Mnemo/
 │   ├── TESTING.md
 │   └── PRIVACY_SECURITY.md
 │
-├── tools/                      <- AI Evaluation & Benchmarking (Loki)
+├── tools/                      <- Evaluation & Benchmarking Harness
 ├── gradle/
 │   ├── libs.versions.toml      <- Centralized version catalog
 │   └── wrapper/                <- Gradle 9.1.0 wrapper
@@ -157,7 +157,7 @@ main           (Production Releases)
   ▲
 develop        (Active Integration Branch)
   ▲
-  ├── feature/loki-intelligence  (Loki)
+  ├── feature/intelligence-core  (AI Lead)
   ├── feature/pravee-ui          (Pravee)
   ├── feature/dadu-connectors    (Dadu)
   └── feature/nikhi-storage      (Nikhi)
@@ -170,29 +170,21 @@ develop        (Active Integration Branch)
 
 ---
 
-## 7. Current Implementation Status (Phase 0 Completed)
+## 7. Current Implementation Status (Full Dual-Memory, Privacy Shield & Light Theme Release)
 
-- [x] Multi-module Gradle build with Kotlin DSL & Version Catalog.
-- [x] Shared data contracts layer in `:core:model` (`MemoryItem`, `AssistantCommand`, `AssistantResult`, `MnemoTool`).
-- [x] Rule-based natural language intent parser in `:intelligence` with unit tests.
-- [x] Local tool registry and router in `:intelligence`.
-- [x] Room database with FTS4 and access audit entities in `:core:database`.
-- [x] Genuine SQLCipher 4.6.1 at-rest encryption via `SupportOpenHelperFactory`.
-- [x] Android Keystore hardware-backed AES-256 GCM key provider (`MNEMO_KEY_V1` envelope format).
-- [x] Crash-safe plaintext migration with durable migration state machine (`ISOLATED`, `ENCRYPTING`, `VERIFIED`).
-- [x] Multi-layer secure wipe with concurrency locking (`setWiping`) and cryptographic erasure.
-- [x] 9-point on-device instrumentation test suite (`SqlCipherEncryptionTest`).
-- [x] Biometric authentication prompt manager abstraction in `:core:security`.
-- [x] System connector adapters for Contacts, Calendar, Notifications, Files, and Apps in `:connectors`.
-- [x] Jetpack Compose entry application with home screen & live diagnostic dashboard in `:app`.
-- [x] Prohibited `INTERNET` permission verified absent across all manifests.
-- [x] 100% passing unit tests across all modules.
+- [x] Multi-module Gradle build (6 modules) + Dual Flavors (`offline` zero-INTERNET vs `hybrid`).
+- [x] Shared data contracts layer in `:core:model` (`MemoryItem`, `TemporaryMemoryRecord`, `PrivateVaultRecord`, `PrivacyShieldPolicy`, `FutureCloudArchiveRepository`, `EmailConnector`, `MediaConnector`).
+- [x] `MnemoPrivacyShield` enforcing rule, context-aware regex, Luhn card validation, high-risk source detection, taint propagation, prompt-injection neutralization, and critical secret discarding (OTPs/PINs/CVVs/passwords/tokens).
+- [x] Dual SQLCipher 4.6.1 databases with distinct Android Keystore AES-256-GCM keys: `mnemo_local.db` (Room v3 Temporary General Memory + FTS4 + content-hash deduplication) and `mnemo_private_vault.db` (permanently local Private Memory Vault + `VaultLockManager` auto-lock + `FLAG_SECURE` + backup exclusion).
+- [x] Disabled future cloud archive scaffold (`DisabledCloudArchiveRepository` -> `"Not configured — coming in a future update."`).
+- [x] Expanded connectors & intelligence: relationship synonyms + `RelationshipMappingRepository` (`Dad/Appa`, `Mom/Amma`, distinct `Dadu`), safe `Intent.ACTION_DIAL` prefilled calling, exact calendar-month `"last month"` boundaries, notification category/spam filtering, hybrid-only Gmail PKCE OAuth (`gmail.readonly`), `MediaStore` Gallery/Album search, app launcher, and Calendar event/recurring birthday creation.
+- [x] Offline Vosk STT + Android TTS + reactive `MnemoReactiveWaveform` + Floating Bubble auto-listen + ElevenLabs TTS/ConvAI & opt-in Scribe STT (`/v1/stt`) with strict `VoicePrivacyGateway` & `MnemoClientTool` local-only isolation.
+- [x] Crisp **Mnemo Light Theme** Compose UI (`#F6F8FC` / `#FFFFFF` / `#5271E8` / `#58C6E7` / `#A99AF5`), General vs Private Vault segmented tabs with Biometric unlock, Storage & Privacy Dashboard, Gmail OAuth setup card, and interactive Result Cards.
+- [x] All Gradle module unit test suites + JVM 1k/10k benchmarks (`ScaleBenchmarkTest`) + FastAPI proxy unit tests (7/7) verified passing.
 
 ---
 
-## 8. Next Development Roadmap (Phase 1)
+## 8. Next Verification Roadmap
 
-- **Loki:** Expand rule parser with fuzzy matching and entity date-time extractors; build evaluation benchmark harness.
-- **Pravee:** Build interactive Assistant chat UI, floating bubble overlay window, and permission onboarding cards.
-- **Dadu:** Implement live `ContentResolver` queries with pagination and `NotificationListenerService` event capture.
-- **Nikhi:** Implement biometric prompt authorization on sensitive routes, retention policy worker, and automatic database vacuuming.
+- Re-install rebuilt `offlineDebug` and `hybridDebug` APKs on physical device `RMX3998` once attached via ADB and re-run on-device `connectedDebugAndroidTest` + live interactive voice/dialer/gallery/calendar UI walk-throughs.
+- Provision optional user Google Cloud OAuth 2.0 Client ID and ElevenLabs runtime API credentials if testing live Gmail sync or live ElevenLabs cloud voice audio on device.

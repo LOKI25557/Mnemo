@@ -219,3 +219,15 @@ To safely upgrade pre-existing unencrypted databases to SQLCipher, `DatabasePlai
 | Double Failure | Any | Corrupt | Corrupt | Halt with `IllegalStateException`, preserve files | Files preserved for forensic recovery |
 
 Recovery **never** overwrites or deletes the only valid copy of the database.
+
+
+---
+
+## 7. Schema v3 Upgrade & Dual-Database Separation (`mnemo_local.db` & `mnemo_private_vault.db`)
+
+- **`mnemo_local.db` (Room v3, `MIGRATION_2_3`)**:
+  - Adds lifecycle and future-cloud preparation columns to `memory_items`: `sensitivity_level`, `content_hash`, `retention_eligible`, `cloud_eligible`, `user_approved_for_cloud`, `sync_state` (`LOCAL_ONLY`, `NOT_APPROVED`, `PENDING_SYNC`), `archived_at`, and `version`.
+  - Adds `relationship_mappings` and `person_album_mappings` tables (`RelationshipMappingEntitiesAndDao.kt`) for confirmed family/contact nicknames and gallery album associations.
+- **`mnemo_private_vault.db` (`PrivateVaultDatabase`)**:
+  - Independent SQLCipher 4.6.1 database stored strictly inside app-private storage, unlocked with an independent Android Keystore key alias (`PRIVATE_VAULT_KEY_ALIAS`) and passphrase envelope (`mnemo_private_vault_passphrase.bin`).
+  - Stores confidential conversations, medical/financial items, personal contacts/emails, and user-marked private records (`PrivateVaultRecord`). Architecturally lacks cloud sync fields and is excluded from cloud backup (`data_extraction_rules.xml`).

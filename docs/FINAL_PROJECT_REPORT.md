@@ -1,16 +1,26 @@
 # Mnemo — Final Project Implementation Report
 
 ## 1. Executive Summary
-Mnemo ("Loki") is a privacy-first, offline-capable personal memory assistant engineered across 6 Gradle modules (`:app`, `:core:model`, `:core:database`, `:core:security`, `:connectors`, `:intelligence`) plus a standalone authenticated Python FastAPI token/TTS proxy (`backend/elevenlabs_proxy`). Two separate APK variants are built cleanly:
-- **Offline (`offline`)**: Zero `INTERNET` permission in merged manifest; strictly local Vosk STT, SQLCipher + FTS4 + local semantic vectors, and Android Offline TTS.
-- **Hybrid (`hybrid`)**: Preserves complete offline functionality while adding explicit-consent ElevenLabs TTS and real-time ElevenLabs Conversational AI (`io.elevenlabs:elevenlabs-android:0.13.1`, agent `agent_2701m8r6p4gae8xa1ksabq0nnktd`, client tool `ask_mnemo`).
+**Mnemo** is a privacy-first, offline-capable personal memory assistant engineered across 6 Gradle modules (`:app`, `:core:model`, `:core:database`, `:core:security`, `:connectors`, `:intelligence`) plus a standalone authenticated Python FastAPI proxy (`backend/elevenlabs_proxy`). Two separate Android APK variants are built cleanly:
+- **`offline` (`com.mnemo.app.offline.debug`, 125.63 MB)**: Verified zero `android.permission.INTERNET` and zero `ACCESS_NETWORK_STATE` in merged `AndroidManifest.xml`. Uses 100% on-device Vosk STT, dual SQLCipher AES-256-GCM Room databases (`mnemo_local.db` & `mnemo_private_vault.db`), FTS4 + semantic vector retrieval, and Android Offline TTS.
+- **`hybrid` (`com.mnemo.app.hybrid.debug`, 174.00 MB)**: Retains complete local-first isolation for personal & confidential memory while enabling opt-in read-only Gmail PKCE OAuth (`gmail.readonly`), ElevenLabs TTS, opt-in ElevenLabs Scribe STT, and ElevenLabs Conversational AI (`ask_mnemo`) under strict `VoicePrivacyGateway` & local-handoff enforcement.
 
-## 2. Key Architectural Additions
-- **Database & Security (`:core:database`, `:core:security`)**: Upgraded `MnemoDatabase` to version 2 (`MIGRATION_1_2`) adding `reminders`, `memory_embeddings`, and `connector_settings`; wired `RoomMemoryRepository` to SQLite FTS4 (`searchFts` with sanitized prefix queries) and `MetadataJsonSerializer`; implemented `PersistentAuditLogger` and real AndroidX `BiometricPrompt` lock verification.
-- **Connectors & Ingestion (`:connectors`, `:intelligence`, `:app`)**: Upgraded `AndroidCalendarConnector` (`CalendarContract.Instances`), `AndroidNotificationConnector` (DB persistence hooks, allow/denylist, OTP/banking filter, SHA-256 deduplication), `AndroidFilesConnector` (SAF document/folder indexing + PDFBox text extraction), `AndroidInstalledAppsConnector` (fuzzy matching), `WhatsAppChatParser` + `WhatsAppArchiveManager` + Share-to-Mnemo intake, and real WorkManager workers (`IndexSyncWorker`, `ReminderCheckWorker`, `MnemoBootReceiver`).
-- **Intelligence & Reminders (`:intelligence`)**: Added `ConversationContextManager`, `RelativeDateParser`, `LocalEmbeddingEngine` + `EmbeddingIndexManager` hybrid retrieval, `CommitmentExtractor` (`PROPOSED` approval workflow), `DailyBriefGenerator`, `ReminderScheduler`, `LocalLlmCapabilityEvaluator`, and universal `ConnectorRegistry`/`ConnectorManager`.
-- **UI/UX Redesign (`:app`)**: Built an Obsidian-Charcoal & Radiant-Violet/Lavender Material 3 5-tab interface (`Home` bento dashboard, `Assistant` grounded chat & voice, `Memories` vault + SAF/WhatsApp import, `Activity` daily brief & reminders, `Settings` -> `DataSources`, `VoiceSettings`, `PrivacyCenter`) plus `OnboardingScreen` with just-in-time permissions.
+## 2. Core Engineering Accomplishments
+- **Mnemo Identity**: Completely unified product, UI, notification, assistant, voice, client-tool, and documentation identity under **Mnemo**.
+- **Dual-Memory Privacy Architecture & `MnemoPrivacyShield` (`:core:model`, `:core:security`, `:core:database`)**:
+  - **Temporary General Memory (`mnemo_local.db` v3, `MIGRATION_2_3`)**: SHA-256 content-hash deduplication, retention eligibility, and future-ready `DisabledCloudArchiveRepository` displaying *"Not configured — coming in a future update."*
+  - **Private Memory Vault (`mnemo_private_vault.db`)**: Permanently local encrypted database wrapped by an independent Android Keystore alias (`PRIVATE_VAULT_KEY_ALIAS`), `BiometricPrompt` + `VaultLockManager` inactivity auto-lock, `FLAG_SECURE`, and `data_extraction_rules.xml` backup exclusion. Never synced or transmitted to external AI.
+  - **`MnemoPrivacyShield`**: Combines rule keywords, context-aware regex (OTPs/PINs/tokens/URLs/govt IDs), Luhn card validation, high-risk banking/health app checks, taint propagation, and prompt-injection filtering; discards authentication secrets immediately with user redirection.
+- **Expanded Connectors & Intelligence (`:connectors`, `:intelligence`, `hybrid/gmail`)**:
+  - Distinct relationship resolution (`Dad/Appa`, `Mom/Amma`, separate `Dadu`) backed by `RelationshipMappingRepository`.
+  - Safe calling via `Intent.ACTION_DIAL` prefilled dialer with ambiguity selection (`CallContactTool`).
+  - Calendar-month `"last month"` exact boundaries (`RelativeDateParser`), notification category/promo filtering (`NotificationFilterPolicy`), `MediaStore` Gallery/Album search (`AndroidMediaConnector` / `FindPhotosTool`), expanded app launching (`OpenAppTool`), Calendar event & yearly recurring birthday creation (`CreateCalendarEventTool`), and read-only Gmail PKCE OAuth (`AndroidGmailConnector` / `SearchEmailsTool`).
+- **Voice & Light Theme UI (`:app`)**:
+  - Real-time `VoiceManager.audioLevel` driving a multi-layer Canvas `MnemoReactiveWaveform`, tap-bubble auto-listen with FGS fallback, and strict non-leakage across `VoicePrivacyGateway` & `MnemoClientTool`.
+  - Crisp **Mnemo Light Theme** (`#F6F8FC` / `#FFFFFF` / `#5271E8` / `#58C6E7` / `#A99AF5`), General vs Private Vault segmented tabs with Biometric unlock, Storage & Privacy Dashboard (`DatabaseStorageMetrics`), Gmail OAuth configuration card, and interactive Result Cards (Contact Dialer, Email + Open in Gmail, Photo thumbnail + Open in Gallery, Calendar, App, Document).
 
-## 3. Remaining Prerequisites for External Cloud Services
-- Enabling cloud ElevenLabs TTS or private Conversational AI agents requires user runtime consent in `Settings -> Voice & ElevenLabs` and running `backend/elevenlabs_proxy` (or supplying a runtime token/key inside encrypted device storage).
-- Optional Google OAuth integrations remain explicitly labeled `Not Configured` until OAuth 2.0 client IDs are provisioned.
+## 3. Verified Metrics & Current Constraints
+- **Gradle Multi-Module Unit & Benchmark Suites**: All 7 module test tasks passed (`:core:model`, `:core:security`, `:core:database`, `:connectors`, `:intelligence`, `:app:testOfflineDebugUnitTest`, `:app:testHybridDebugUnitTest`); JVM scale benchmarks (`ScaleBenchmarkTest`) passed for 1,000 and 10,000 synthetic items; FastAPI proxy Python tests passed (`7/7`).
+- **External Prerequisites Remaining**:
+  - Google Cloud OAuth 2.0 Client ID for live Gmail sign-in and ElevenLabs API key/proxy for live cloud voice audio are intentionally excluded from Git/APKs and supplied at runtime by the user if desired.
+  - Current build re-verification on physical Android hardware (`RMX3998`) awaits USB connection (`adb devices -l` showed no attached device at handoff).

@@ -24,11 +24,11 @@ To support a 4-developer team working independently without merge conflicts, the
 
 ```mermaid
 flowchart TD
-    App[":app (Android Application)<br/>Pravee - UI & Presentation"]
-    Intelligence[":intelligence (Android Library)<br/>Loki - Intent & Tools"]
-    Connectors[":connectors (Android Library)<br/>Dadu - System Data Access"]
-    CoreDatabase[":core:database (Android Library)<br/>Nikhi - Storage & Room"]
-    CoreSecurity[":core:security (Android Library)<br/>Nikhi - Keystore & Crypto"]
+    App[":app (Android Application)<br/>Light Theme UI, Voice & Presentation"]
+    Intelligence[":intelligence (Android Library)<br/>Mnemo Intent, Retrieval & Tools"]
+    Connectors[":connectors (Android Library)<br/>System, Gallery & App Connectors"]
+    CoreDatabase[":core:database (Android Library)<br/>Dual SQLCipher Vaults & Room"]
+    CoreSecurity[":core:security (Android Library)<br/>Privacy Shield, Keystore & Biometrics"]
     CoreModel[":core:model (Pure Kotlin JVM Library)<br/>Shared Contracts & Domain Layer"]
 
     App --> CoreModel
@@ -50,7 +50,7 @@ flowchart TD
 | `:core:model` | Kotlin JVM Library | Shared Contract | Shared domain models (`MemoryItem`, `AssistantCommand`, `AssistantResult`), tool contracts (`MnemoTool`), connector interfaces, repository contracts, and security interfaces. Zero Android framework dependencies. |
 | `:core:database` | Android Library | Nikhi | Room database schema, SQLite entities (`MemoryEntity`, `AuditLogEntity`), DAOs, FTS full-text search tables, genuine SQLCipher 4.6.1 `SupportOpenHelperFactory` integration, envelope key retrieval, and `DatabasePlaintextMigrator`. |
 | `:core:security` | Android Library | Nikhi | Hardware-backed Android Keystore key management (AES-256 GCM), BiometricPrompt manager, local access audit logging, and secure data wiper. |
-| `:intelligence` | Android Library | Loki | Natural language query parsing (`RuleBasedCommandParser`), tool registry & router (`DefaultToolRouter`), starter local tools (`FindContactTool`, `UpcomingEventsTool`, etc.), and retrieval orchestration. |
+| `:intelligence` | Android Library | Intelligence Team | Natural language query parsing (`RuleBasedCommandParser`), tool registry & router (`DefaultToolRouter`), local tools (`FindContactTool`, `CallContactTool`, `UpcomingEventsTool`, `CreateCalendarEventTool`, `SearchEmailsTool`, `FindPhotosTool`, `OpenAppTool`), relationship synonyms, semantic vectors, and retrieval orchestration. |
 | `:connectors` | Android Library | Dadu | Android system data access layer: Contacts Provider, Calendar Provider, Notification Listener, Files discovery, Installed application querying, and runtime permission adapters. |
 | `:app` | Android Application | Pravee | Jetpack Compose UI, Material 3 theming, Navigation (`MnemoNavHost`), DI container (`AppContainer`), `MainActivity`, `MnemoApplication`, and feature packages (`feature/bubble`, `feature/voice`, `feature/assistant`, etc.). |
 
@@ -64,14 +64,14 @@ When a user submits a query (e.g., *"Find Rahul's phone number"* or *"Show my up
 sequenceDiagram
     autonumber
     actor User
-    participant UI as ":app UI (Pravee)"
-    participant Engine as "AssistantEngine (Loki)"
-    participant Parser as "RuleBasedCommandParser (Loki)"
-    participant Router as "ToolRouter (Loki)"
-    participant Tool as "MnemoTool (Loki)"
-    participant Connector as "SystemConnector (Dadu)"
-    participant Storage as "MemoryRepository (Nikhi)"
-    participant Audit as "AuditLogger (Nikhi)"
+    participant UI as ":app Light Theme UI"
+    participant Engine as "AssistantEngine (Mnemo)"
+    participant Parser as "RuleBasedCommandParser"
+    participant Router as "ToolRouter"
+    participant Tool as "MnemoTool"
+    participant Connector as "SystemConnector"
+    participant Storage as "DualMemory / Storage"
+    participant Audit as "AuditLogger"
 
     User->>UI: Speaks or types query
     UI->>Engine: processQuery(rawQuery)

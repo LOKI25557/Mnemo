@@ -1,8 +1,8 @@
 # Mnemo Core Intelligence Engine — Integration Contracts & Architecture Guide
-**Document Version:** 1.0.0  
-**Author:** Loki (Core Intelligence & Architecture Lead)  
-**Target Audience:** Pravee (Voice & Floating UI), Nikitha (System Connectors & Capture)  
-**Security Classification:** High Privacy (Offline-Only, Zero Internet Dependency)
+**Document Version:** 2.0.0  
+**Module:** `:intelligence` (Mnemo Intelligence Architecture)  
+**Target Audience:** Android Presentation (`:app`), System Connectors (`:connectors`), Security (`:core:security`)  
+**Security Classification:** High Privacy (Local-First Retrieval & Dual-Vault Safe)
 
 ---
 
@@ -28,7 +28,7 @@ flowchart TD
         ChatScreen["Conversational UI"]
     end
 
-    subgraph Intelligence_Layer ["Core Intelligence Engine (Loki)"]
+    subgraph Intelligence_Layer ["Mnemo Core Intelligence Engine"]
         Engine["AssistantEngine.processQuery()"]
         Parser["RuleBasedCommandParser"]
         Fuzzy["FuzzyMatchEngine\n(Damerau-Levenshtein)"]
@@ -343,7 +343,7 @@ The core intelligence layer processes it as follows:
 
 ## 7. Reusable Fuzzy Matching (`FuzzyMatchEngine`)
 
-For fuzzy matching of misspelled names (e.g. `"Rhaul"` for `"Rahul"`), connectors can reuse Loki's `FuzzyMatchEngine`:
+For fuzzy matching of misspelled names (e.g. `"Rhaul"` for `"Rahul"`), connectors can reuse Mnemo Intelligence's `FuzzyMatchEngine`:
 
 ```kotlin
 val fuzzyEngine = FuzzyMatchEngine()

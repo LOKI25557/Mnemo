@@ -111,3 +111,17 @@ The System Diagnostics & Privacy Screen reflects live on-disk and hardware statu
 | `ENCRYPTION UNAVAILABLE` | Database file exists but contains plaintext `SQLite format 3` signature | Red (`#EF4444`) | Security alert: unencrypted database detected; migration required |
 | `RUNTIME VERIFICATION PENDING` | Instrumentation test suite has not yet run on connected device/emulator | Amber (`#F59E0B`) | On-device hardware cryptographic verification pending connected test execution |
 | `RUNTIME ENCRYPTION VERIFIED` | Actual on-device instrumentation tests executed and passed | Emerald (`Emerald500`) | Only displayed after real successful runtime test execution on hardware/emulator |
+
+
+---
+
+## 5. Dual-Memory Architecture, Privacy Shield & Flavor Network Boundaries
+
+- **Flavor Network Separation**:
+  - `offline` variant (`com.mnemo.app.offline.debug`): Zero `android.permission.INTERNET` and zero `ACCESS_NETWORK_STATE` in merged manifest.
+  - `hybrid` variant (`com.mnemo.app.hybrid.debug`): Allows `INTERNET` strictly for user-consented Gmail read-only OAuth (`gmail.readonly`) and ElevenLabs voice modes; Private Memory Vault, contacts, messages, emails, call logs, calendar events, and OTPs never leave the device toward external AI endpoints.
+- **`MnemoPrivacyShield` (`PrivacyShieldPolicy`)**:
+  - Evaluates items using keywords, context-aware regex, Luhn card checksums, source package risk rules, user flags, and taint propagation.
+  - `CRITICAL` secrets (OTPs, PINs, CVVs, passwords, tokens, recovery codes, temporary auth links) are discarded immediately via `PrivacyAction.DISCARD_SECRET`.
+  - `CONFIDENTIAL` / `GENERAL_PRIVATE` records route strictly to `mnemo_private_vault.db` (`PrivacyAction.STORE_PRIVATE_VAULT`).
+  - `VaultLockManager`, `FLAG_SECURE`, and `data_extraction_rules.xml` enforce inactivity auto-lock, screenshot blocking, and zero Android cloud/device backup leakage.

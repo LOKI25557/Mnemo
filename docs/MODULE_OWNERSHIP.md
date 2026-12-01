@@ -6,9 +6,9 @@ All members collaborate on the **same repository** (`https://github.com/LOKI2555
 
 ---
 
-## 1. Member 1 — LOKI
+## 1. Member 1 — AI & Intelligence Lead
 
-**Role:** AI & Intelligence Lead
+**Role:** AI & Intelligence Lead (Mnemo Intelligence)
 **Primary Module:** `:intelligence`
 **Shared Contact Area:** `:core:model` (AI & tool schemas)
 
@@ -163,8 +163,8 @@ develop
     Integration branch for active phase
     ▲
     ├───────────────────────┼───────────────────────┼───────────────────────┐
-feature/loki-intelligence  feature/pravee-ui    feature/dadu-connectors  feature/nikhi-storage
-    (Loki)                  (Pravee)                (Dadu)                  (Nikhi)
+feature/intelligence-core  feature/pravee-ui    feature/dadu-connectors  feature/nikhi-storage
+    (AI Lead)              (Pravee)             (Dadu)                   (Nikhi)
 ```
 
 ### Workflow Rules:

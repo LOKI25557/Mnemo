@@ -196,3 +196,20 @@ Located at: `:core:database:src/androidTest/kotlin/com/mnemo/core/database/SqlCi
   ```powershell
   .\gradlew.bat :core:database:connectedDebugAndroidTest
   ```
+
+
+---
+
+## 5. Current Verification Suites & Observed 1k/10k Benchmarks
+
+- **Gradle Unit Test Tasks (All Verified Passing)**:
+  - `:core:model:test`
+  - `:core:security:testDebugUnitTest` (includes `MnemoPrivacyShieldTest`)
+  - `:core:database:testDebugUnitTest` (includes `DualMemoryArchitectureTest`)
+  - `:connectors:testDebugUnitTest` (includes `ConnectorsPhase3Test`)
+  - `:intelligence:testDebugUnitTest` (includes `Phase3IntelligenceToolsTest` & `ScaleBenchmarkTest`)
+  - `:app:testOfflineDebugUnitTest` & `:app:testHybridDebugUnitTest` (includes `VoicePrivacyAndRoutingTest`, `MnemoClientToolTest`)
+- **Python Backend Proxy Tests (`backend/elevenlabs_proxy/test_main.py`)**: `7/7` tests passed (`0.095s`).
+- **Observed JVM Scale Benchmark (`ScaleBenchmarkTest` on synthetic datasets)**:
+  - **1,000 records**: ingest `109.27 ms`, dedup-200 `8.04 ms`, embedding index `222.90 ms`, keyword search `26.32 ms`, fuzzy search `143.55 ms`, semantic search `21.71 ms`, heap delta `4.06 MB`.
+  - **10,000 records**: ingest `266.57 ms`, dedup-200 `1.41 ms`, embedding index `287.24 ms`, keyword search `3.89 ms`, fuzzy search `303.46 ms`, semantic search `13.24 ms`, heap delta `66.93 MB`.

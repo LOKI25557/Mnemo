@@ -8,11 +8,11 @@
 
 ## 1. Overview
 
-The contract layer in `:core:model` establishes the foundational shared language between all four team members:
-- **Loki** consumes models and invokes connectors/tools.
-- **Pravee** displays models in Compose UI cards and triggers assistant commands.
-- **Dadu** maps Android platform data into `MemoryItem` entities.
-- **Nikhi** persists, encrypts, and indexes `MemoryItem` records.
+The contract layer in `:core:model` establishes the foundational shared language between all modules:
+- **Mnemo Intelligence (`:intelligence`)** consumes models and invokes connectors/tools.
+- **Presentation (`:app`)** displays models in Light Theme Compose cards and triggers assistant commands.
+- **Connectors (`:connectors`)** maps Android platform data (including Contacts, Calendar, Notifications, Calls, MediaStore Gallery, Installed Apps) into `MemoryItem` entities.
+- **Storage & Security (`:core:database`, `:core:security`)** enforces `PrivacyShieldPolicy` and persists records into `mnemo_local.db` (Temporary General Memory) or `mnemo_private_vault.db` (Private Memory Vault).
 
 All contracts are strictly typed, immutable, and thread-safe.
 
@@ -30,7 +30,10 @@ enum class DataSourceType {
     CALENDAR,
     MESSAGE,
     FILE,
-    INSTALLED_APP
+    INSTALLED_APP,
+    CALL_LOG,
+    EMAIL,
+    PHOTO_ALBUM
 }
 ```
 

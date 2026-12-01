@@ -2,14 +2,17 @@
 
 | Feature Area | Classification | Verification Evidence |
 |---|---|---|
-| SQLCipher 256-bit Encryption + Keystore Envelope | **Verified** | `SqlCipherEncryptionTest` (9/9 passed on `RMX3998`) + `DatabasePlaintextMigratorTest` |
-| Room v2 Schema (Memories, FTS4, Reminders, Embeddings, Connector Settings) | **Verified** | `:core:database` KAPT schema compilation + `MetadataJsonSerializerAndFtsTest` |
-| Offline Vosk STT + Android Offline TTS + `VoiceManager` | **Verified** | 33 tests in `VoiceManagerTest` + live speech capture/playback on `RMX3998` |
-| ElevenLabs TTS + ConvAI (`ask_mnemo`) + FastAPI Proxy + `VoicePrivacyGateway` | **Code & Unit Verified / Cloud Audio Pending** | 12 unit tests (`VoicePrivacyAndRoutingTest`), 3 tool tests (`MnemoClientToolTest`), 6 FastAPI Python tests; cloud voice playback requires runtime consent/API credentials |
-| Flavor Separation (`offline` vs `hybrid`) | **Verified** | Merged manifest inspection confirms zero `INTERNET` permission in `offlineDebug` |
-| Android Connectors (Contacts, Calendar Instances, Call Log, Apps, Notifications, SAF PDF/TXT) | **Verified** | Live contact & notification recall on `RMX3998`, `:connectors` unit tests |
-| WhatsApp Chat Importer + Share-to-Mnemo + WorkManager Sync & Reminder Workers | **Verified** | `WhatsAppChatParserTest`, `MemoryIngestionPipelineTest` |
-| Multi-turn Context, Relative Dates, Local Semantic Vector Search & Commitments/Daily Brief | **Verified** | `AdvancedIntelligenceAndRemindersTest`, `RuleBasedCommandParserTest`, `RetrievalOrchestratorTest` |
-| Optional Local GGUF/MediaPipe SLM | **Hardware Evaluative Hook Only** | `LocalLlmCapabilityEvaluator` checks device RAM/storage; multi-GB SLM intentionally unbundled (`RMX3998` free RAM ~139 MB) |
-| Optional Google Cloud OAuth Connectors (Gmail / Drive) | **Unconfigured Scaffold** | Shown honestly as `Not Configured` in `DataSourcesScreen` pending user OAuth client credentials |
-| Obsidian-Violet Material 3 5-Tab UI, Biometric Lock & Onboarding | **Verified** | `MnemoUiFlowTest` on `RMX3998` + live ADB screenshots of Home, Assistant, Memories, Activity, Settings |
+| Unified **Mnemo** Branding & Identity | **Verified** | Zero `Loki` source/UI matches via repository scan (`git grep`) + commit `3dbccce` |
+| Dual SQLCipher Databases (`mnemo_local.db` v3 + `mnemo_private_vault.db`) | **Verified** | `DualMemoryArchitectureTest` + `:core:database:testDebugUnitTest` passed |
+| `MnemoPrivacyShield` (Secret Discard, Luhn, Taint, Prompt Injection Filter) | **Verified** | `MnemoPrivacyShieldTest` + `:core:security:testDebugUnitTest` passed |
+| `DisabledCloudArchiveRepository` ("Not configured — coming in a future update.") | **Verified** | `DualMemoryArchitectureTest` confirms `uploadBatch` never marks `SYNCED` |
+| Vault Lock Auto-Timeout, `FLAG_SECURE`, & Android Backup Exclusion | **Verified** | `VaultLockManager`, `MainActivity`, `data_extraction_rules.xml`, `:app` unit tests |
+| Relationship Synonyms, Safe `ACTION_DIAL` Calling & Multi-Number Prompt | **Verified** | `ConnectorsPhase3Test`, `Phase3IntelligenceToolsTest` |
+| Calendar-Month Dates, Notification Spam Filtering, Gallery Albums, App Launch, Event Creation | **Verified** | `:connectors:testDebugUnitTest` + `:intelligence:testDebugUnitTest` passed |
+| Read-Only Gmail PKCE OAuth (`gmail.readonly`) & Offline Flavor Isolation | **Verified (Code & Unit) / Runtime OAuth Pending Client ID** | Compiles cleanly in both flavors (`OfflineUnavailableEmailConnector` vs `AndroidGmailConnector`); live OAuth sign-in awaits user Client ID |
+| Offline Vosk STT, Android TTS, Reactive Waveform, Tap-Bubble Auto-Listen | **Verified** | `VoiceManager`, `MnemoReactiveWaveform`, `MnemoFloatingService`, `:app` unit tests |
+| ElevenLabs Strict Privacy Gateway, Local Handoff Client Tool & Scribe STT + Proxy | **Verified (Unit) / Cloud Audio Pending Credentials** | `VoicePrivacyAndRoutingTest`, `MnemoClientToolTest`, `7/7` Python FastAPI unit tests passed |
+| Crisp **Mnemo Light Theme** 5-Tab UI, Dual Vault Tabs, Result Cards & Storage Dashboard | **Verified (Compiled & Unit Tested) / Device Visual Re-Verify Pending USB** | `c299f2b` compiled cleanly for `offlineDebug` & `hybridDebug` |
+| 1,000 & 10,000 Synthetic Scale Benchmarks | **Verified** | `ScaleBenchmarkTest` passed (`1k` ingest `109.27 ms` / semantic `21.71 ms`; `10k` ingest `266.57 ms` / semantic `13.24 ms`) |
+| APK Packaging & Zero-`INTERNET` Offline Manifest Audit | **Verified** | `app-offline-debug.apk` (`125.63 MB`, zero `INTERNET` in merged manifest); `app-hybrid-debug.apk` (`174.00 MB`) |
+| Physical Device Execution (`RMX3998`) | **Prior Baseline Verified / Current Release Pending USB** | Prior baseline passed `9/9` `SqlCipherEncryptionTest` + `1/1` `MnemoUiFlowTest`; re-install & instrumentation pending USB attachment |
