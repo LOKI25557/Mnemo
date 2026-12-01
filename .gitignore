@@ -71,6 +71,8 @@ captures/
 .cxx/
 .kotlinc/
 .kotlin/
+__pycache__/
+*.pyc
 
 # Downloaded model archives
 *.zip
