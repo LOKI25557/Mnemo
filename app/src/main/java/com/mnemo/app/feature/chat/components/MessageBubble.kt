@@ -1,6 +1,14 @@
 package com.mnemo.app.feature.chat.components
 
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.provider.CalendarContract
+import android.util.Size
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,25 +23,51 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Assistant
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mnemo.app.feature.chat.ChatMessage
 import com.mnemo.app.feature.chat.MessageSender
 import com.mnemo.app.ui.theme.Sky400
+import com.mnemo.core.model.DataSourceType
+import com.mnemo.core.model.MemoryItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -106,6 +140,33 @@ fun MessageBubble(
                     style = MaterialTheme.typography.bodyMedium,
                     color = contentColor
                 )
+
+                // Structured interactive result cards for contacts, emails, photos, calendar, apps & files
+                if (!isUser && message.dataItems.isNotEmpty()) {
+                    val cardItems = message.dataItems
+                        .filter {
+                            it.sourceType in setOf(
+                                DataSourceType.CONTACT,
+                                DataSourceType.EMAIL,
+                                DataSourceType.PHOTO_ALBUM,
+                                DataSourceType.CALENDAR,
+                                DataSourceType.INSTALLED_APP,
+                                DataSourceType.FILE
+                            )
+                        }
+                        .take(4)
+                    if (cardItems.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            cardItems.forEach { item ->
+                                StructuredResultCard(
+                                    item = item,
+                                    onCopyText = onCopyClick
+                                )
+                            }
+                        }
+                    }
+                }
 
                 if (message.sources.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -226,4 +287,250 @@ fun LoadingBubble(
             }
         }
     }
+}
+
+@Composable
+private fun StructuredResultCard(
+    item: MemoryItem,
+    onCopyText: ((String) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    var showFullBody by remember(item.id) { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            when (item.sourceType) {
+                DataSourceType.CONTACT -> {
+                    val phone = item.metadata["phone_number"]
+                        ?: item.metadata["primary_phone"]
+                        ?: item.metadata["phones"]?.split(",")?.firstOrNull()?.trim()
+                    val subtitle = item.metadata["relationship"] ?: item.personName ?: "Local Contact"
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF5271E8), modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (!phone.isNullOrBlank()) {
+                        Text(phone, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFF5271E8))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.Call, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Open Dialer")
+                            }
+                            if (onCopyText != null) {
+                                OutlinedButton(onClick = { onCopyText(phone) }) {
+                                    Text("Copy")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                DataSourceType.EMAIL -> {
+                    val sender = item.metadata["sender"].orEmpty().ifBlank { item.personName ?: "Unknown sender" }
+                    val dateLabel = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(item.timestamp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Email, contentDescription = null, tint = Color(0xFF5271E8), modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("$sender · $dateLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    val previewText = item.metadata["snippet"].orEmpty().ifBlank { item.content }
+                    val fullBody = item.metadata["body_excerpt"].orEmpty().ifBlank { item.content }
+                    Text(
+                        text = if (showFullBody) fullBody else previewText.take(180),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (fullBody.length > 180 || fullBody != previewText) {
+                            TextButton(onClick = { showFullBody = !showFullBody }) {
+                                Text(if (showFullBody) "Show snippet" else "Show full message")
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = { openExternalUri(context, item.sourceUri, "com.google.android.gm") }
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Open in Gmail")
+                        }
+                    }
+                }
+
+                DataSourceType.PHOTO_ALBUM -> {
+                    val thumbUri = item.metadata["thumbnail_uri"] ?: item.sourceUri
+                    val photoCount = item.metadata["photo_count"]
+                    val dateLabel = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(item.timestamp))
+                    var thumbnailBitmap by remember(thumbUri) { mutableStateOf<ImageBitmap?>(null) }
+                    LaunchedEffect(thumbUri) {
+                        if (!thumbUri.isNullOrBlank()) {
+                            thumbnailBitmap = loadMediaThumbnailSafely(context, thumbUri)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (thumbnailBitmap != null) {
+                            Image(
+                                bitmap = thumbnailBitmap!!,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
+                            )
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFE6FAFF),
+                                modifier = Modifier.size(56.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = Color(0xFF0E7490))
+                                }
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = listOfNotNull(photoCount?.let { "$it photos" }, dateLabel).joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = { openExternalUri(context, item.sourceUri) }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Open in Gallery")
+                    }
+                }
+
+                DataSourceType.CALENDAR -> {
+                    val startMs = item.metadata["start_ms"]?.toLongOrNull() ?: item.timestamp
+                    val timeLabel = SimpleDateFormat("EEE, MMM d · h:mm a", Locale.getDefault()).format(Date(startMs))
+                    val location = item.metadata["location"].orEmpty()
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = Color(0xFF5271E8), modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(timeLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (location.isNotBlank()) {
+                        Text("Location: $location", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            val calUri = item.sourceUri ?: CalendarContract.CONTENT_URI.toString()
+                            openExternalUri(context, calUri)
+                        }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Open Calendar")
+                    }
+                }
+
+                DataSourceType.INSTALLED_APP -> {
+                    val pkg = item.metadata["package_name"]
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Apps, contentDescription = null, tint = Color(0xFF5271E8), modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            if (!pkg.isNullOrBlank()) {
+                                Text(pkg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (!pkg.isNullOrBlank()) {
+                        FilledTonalButton(
+                            onClick = {
+                                runCatching {
+                                    context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }?.let { context.startActivity(it) }
+                                }
+                            }
+                        ) {
+                            Text("Open App")
+                        }
+                    }
+                }
+
+                DataSourceType.FILE -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Description, contentDescription = null, tint = Color(0xFF5271E8), modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(item.content.take(120), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (!item.sourceUri.isNullOrBlank()) {
+                        FilledTonalButton(
+                            onClick = { openExternalUri(context, item.sourceUri) }
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Open Document")
+                        }
+                    }
+                }
+
+                else -> Unit
+            }
+        }
+    }
+}
+
+private fun openExternalUri(context: Context, uriString: String?, fallbackPackage: String? = null) {
+    runCatching {
+        val intent = if (!uriString.isNullOrBlank() && !uriString.startsWith("content://contacts/demo") && !uriString.startsWith("gmail://message/")) {
+            Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else if (!fallbackPackage.isNullOrBlank()) {
+            context.packageManager.getLaunchIntentForPackage(fallbackPackage)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } else {
+            null
+        }
+        intent?.let { context.startActivity(it) }
+    }
+}
+
+private suspend fun loadMediaThumbnailSafely(context: Context, uriString: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val uri = Uri.parse(uriString)
+        val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            context.contentResolver.loadThumbnail(uri, Size(256, 256), null)
+        } else {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                BitmapFactory.decodeStream(stream, null, opts)
+            }
+        }
+        bmp?.asImageBitmap()
+    }.getOrNull()
 }

@@ -2,33 +2,48 @@ package com.mnemo.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Obsidian-inspired Charcoal & Radiant Violet / Soft Lavender Palette
-val ObsidianCanvas = Color(0xFF111114)
-val ObsidianSurface = Color(0xFF1A1A1F)
-val ObsidianSurfaceElevated = Color(0xFF232329)
-val ObsidianBorder = Color(0xFF32323A)
-val ObsidianTextPrimary = Color(0xFFF6F6F9)
-val ObsidianTextSecondary = Color(0xFFA0A0AE)
+// Professional Light Theme Palette (Primary Default Identity)
+val MnemoCanvasLight = Color(0xFFF6F8FC)
+val MnemoSurfaceLight = Color(0xFFFFFFFF)
+val MnemoSurfaceElevatedLight = Color(0xFFEEF2FA)
+val MnemoBorderLight = Color(0xFFE5EAF2)
+val MnemoTextPrimaryLight = Color(0xFF172033)
+val MnemoTextSecondaryLight = Color(0xFF697386)
 
-val VioletPrimary = Color(0xFF8B5CF6)
-val VioletHero = Color(0xFF7C4DFF)
-val VioletDeep = Color(0xFF5E35B1)
-val VioletGlow = Color(0xFFA78BFA)
-val LavenderPastel = Color(0xFFC4B5FD)
-val LavenderSoft = Color(0xFFDDD6FE)
-val LavenderTintBg = Color(0xFFF5F3FF)
+val MnemoBluePrimary = Color(0xFF5271E8)
+val MnemoBlueDeep = Color(0xFF3956C7)
+val MnemoCyanAccent = Color(0xFF58C6E7)
+val MnemoLavenderAccent = Color(0xFFA99AF5)
+val MnemoPinkAccent = Color(0xFFF472B6)
+val MnemoSoftBlueContainer = Color(0xFFEAF0FF)
+val MnemoSoftLavenderContainer = Color(0xFFF1EEFE)
 
-// Legacy compatibility tokens harmonized cleanly into the Obsidian-Violet palette
-val Slate900 = ObsidianCanvas
-val Slate800 = ObsidianSurface
-val Slate700 = ObsidianSurfaceElevated
-val Slate600 = Color(0xFF52525E)
-val Slate400 = ObsidianTextSecondary
-val Slate200 = Color(0xFFE5E4F0)
+// Semantic tokens harmonized with Light Theme defaults while keeping existing symbols source-compatible
+val ObsidianCanvas = MnemoCanvasLight
+val ObsidianSurface = MnemoSurfaceLight
+val ObsidianSurfaceElevated = MnemoSurfaceElevatedLight
+val ObsidianBorder = MnemoBorderLight
+val ObsidianTextPrimary = MnemoTextPrimaryLight
+val ObsidianTextSecondary = MnemoTextSecondaryLight
 
-val Indigo500 = VioletPrimary
-val Indigo600 = VioletHero
-val Sky400 = VioletGlow
-val Emerald500 = Color(0xFF22C55E)
-val Rose500 = Color(0xFFF43F5E)
-val Amber500 = Color(0xFFF59E0B)
+val VioletPrimary = MnemoBluePrimary
+val VioletHero = MnemoBluePrimary
+val VioletDeep = MnemoBlueDeep
+val VioletGlow = MnemoCyanAccent
+val LavenderPastel = MnemoBluePrimary
+val LavenderSoft = MnemoSoftLavenderContainer
+val LavenderTintBg = MnemoCanvasLight
+
+val Slate900 = MnemoCanvasLight
+val Slate800 = MnemoSurfaceLight
+val Slate700 = MnemoSurfaceElevatedLight
+val Slate600 = MnemoTextSecondaryLight
+val Slate400 = MnemoTextSecondaryLight
+val Slate200 = MnemoTextPrimaryLight
+
+val Indigo500 = MnemoBluePrimary
+val Indigo600 = MnemoBlueDeep
+val Sky400 = MnemoCyanAccent
+val Emerald500 = Color(0xFF16A34A)
+val Rose500 = Color(0xFFE11D48)
+val Amber500 = Color(0xFFD97706)

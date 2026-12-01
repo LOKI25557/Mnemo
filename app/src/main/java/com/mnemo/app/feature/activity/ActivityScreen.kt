@@ -145,8 +145,8 @@ fun ActivityScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(26.dp),
-                    color = ObsidianSurface,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(

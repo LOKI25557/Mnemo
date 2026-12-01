@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,14 @@ class MainActivity : FragmentActivity() {
             val prefsState by app.container.appPreferencesManager.state.collectAsState()
             var isUnlocked by remember { mutableStateOf(!prefsState.isBiometricLockEnabled) }
             val scope = rememberCoroutineScope()
+
+            LaunchedEffect(prefsState.flagSecureEnabled) {
+                if (prefsState.flagSecureEnabled) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
 
             LaunchedEffect(prefsState.isBiometricLockEnabled) {
                 if (prefsState.isBiometricLockEnabled && !isUnlocked) {
@@ -123,6 +132,19 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         val app = applicationContext as? MnemoApplication ?: return
         (app.container.biometricAuthManager as? MnemoBiometricManager)?.attachActivity(this)
+        app.container.vaultLockManager.evaluateAutoLock()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val app = applicationContext as? MnemoApplication ?: return
+        app.container.vaultLockManager.onAppBackgrounded()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        val app = applicationContext as? MnemoApplication ?: return
+        app.container.vaultLockManager.recordUserActivity()
     }
 
     override fun onNewIntent(intent: Intent) {

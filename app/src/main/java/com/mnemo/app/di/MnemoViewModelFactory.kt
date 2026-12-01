@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.mnemo.app.feature.activity.ActivityViewModel
 import com.mnemo.app.feature.chat.ChatViewModel
+import com.mnemo.app.feature.gmail.FlavorEmailConnectorFactory
 import com.mnemo.app.feature.memory.MemoriesViewModel
 import com.mnemo.app.feature.privacy.PrivacyCenterViewModel
 import com.mnemo.app.feature.sources.DataSourcesViewModel
@@ -24,7 +25,9 @@ class MnemoViewModelFactory(
                     voiceManager = container.voiceManager,
                     voiceConsentManager = container.voiceConsentManager,
                     hybridSpeechRouter = container.hybridSpeechRouter,
-                    conversationalAgentBridge = container.conversationalAgentBridge
+                    conversationalAgentBridge = container.conversationalAgentBridge,
+                    memoryIngestionPipeline = container.memoryIngestionPipeline,
+                    privacyShield = container.privacyShield
                 ) as T
             }
             modelClass.isAssignableFrom(MemoriesViewModel::class.java) -> {
@@ -34,7 +37,11 @@ class MnemoViewModelFactory(
                     embeddingRepository = container.embeddingRepository,
                     memoryIngestionPipeline = container.memoryIngestionPipeline,
                     whatsAppArchiveManager = container.whatsAppArchiveManager,
-                    sharedImportCoordinator = container.sharedImportCoordinator
+                    sharedImportCoordinator = container.sharedImportCoordinator,
+                    privateVaultRepository = container.privateVaultRepository,
+                    vaultLockManager = container.vaultLockManager,
+                    biometricAuthManager = container.biometricAuthManager,
+                    privacyShield = container.privacyShield
                 ) as T
             }
             modelClass.isAssignableFrom(HomeViewModel::class.java) -> {
@@ -46,7 +53,10 @@ class MnemoViewModelFactory(
                     calendarConnector = container.calendarConnector,
                     connectorManager = container.connectorManager,
                     reminderScheduler = container.reminderScheduler,
-                    voiceConsentManager = container.voiceConsentManager
+                    voiceConsentManager = container.voiceConsentManager,
+                    privateVaultRepository = container.privateVaultRepository,
+                    vaultLockManager = container.vaultLockManager,
+                    voiceManager = container.voiceManager
                 ) as T
             }
             modelClass.isAssignableFrom(ActivityViewModel::class.java) -> {
@@ -58,7 +68,17 @@ class MnemoViewModelFactory(
             }
             modelClass.isAssignableFrom(DataSourcesViewModel::class.java) -> {
                 DataSourcesViewModel(
-                    connectorManager = container.connectorManager
+                    connectorManager = container.connectorManager,
+                    emailConnector = container.emailConnector,
+                    gmailClientIdLoader = {
+                        FlavorEmailConnectorFactory.getGmailClientId(container.emailConnector)
+                    },
+                    gmailClientIdSaver = { clientId ->
+                        FlavorEmailConnectorFactory.saveGmailClientId(container.emailConnector, clientId)
+                    },
+                    gmailAuthIntentBuilder = {
+                        FlavorEmailConnectorFactory.buildGmailSignInIntent(container.emailConnector)
+                    }
                 ) as T
             }
             modelClass.isAssignableFrom(PrivacyCenterViewModel::class.java) -> {
@@ -71,7 +91,10 @@ class MnemoViewModelFactory(
                     keyStoreProvider = container.keyStoreProvider,
                     secureEraser = container.secureEraser,
                     voiceConsentManager = container.voiceConsentManager,
-                    appPreferencesManager = container.appPreferencesManager
+                    appPreferencesManager = container.appPreferencesManager,
+                    privateVaultRepository = container.privateVaultRepository,
+                    vaultLockManager = container.vaultLockManager,
+                    futureCloudArchiveRepository = container.futureCloudArchiveRepository
                 ) as T
             }
             modelClass.isAssignableFrom(VoiceTestViewModel::class.java) -> {

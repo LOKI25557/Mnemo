@@ -114,12 +114,17 @@ fun DiagnosticScreen(
             }
 
             item {
+                val isHybrid = com.mnemo.app.BuildConfig.IS_HYBRID_FLAVOR
                 DiagnosticCard(
                     title = "Internet Permission Audit",
-                    status = "VERIFIED ABSENT",
-                    description = "No android.permission.INTERNET is requested in the manifest. The Android OS prevents any network socket creation.",
+                    status = if (isHybrid) "HYBRID FLAVOR" else "VERIFIED ABSENT",
+                    description = if (isHybrid) {
+                        "Hybrid build includes restricted network access strictly for opt-in Gmail/ElevenLabs, while Private Vault records never leave the device."
+                    } else {
+                        "No android.permission.INTERNET is requested in the offline manifest. The Android OS prevents any network socket creation."
+                    },
                     icon = Icons.Default.WifiOff,
-                    accentColor = Emerald500
+                    accentColor = if (isHybrid) Sky400 else Emerald500
                 )
             }
 

@@ -36,15 +36,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.mnemo.app.ui.theme.LavenderPastel
-import com.mnemo.app.ui.theme.LavenderSoft
-import com.mnemo.app.ui.theme.ObsidianBorder
-import com.mnemo.app.ui.theme.ObsidianCanvas
-import com.mnemo.app.ui.theme.ObsidianSurfaceElevated
-import com.mnemo.app.ui.theme.VioletDeep
-import com.mnemo.app.ui.theme.VioletGlow
-import com.mnemo.app.ui.theme.VioletHero
-import com.mnemo.app.ui.theme.VioletPrimary
+import com.mnemo.app.ui.theme.MnemoBluePrimary
+import com.mnemo.app.ui.theme.MnemoCyanAccent
+import com.mnemo.app.ui.theme.MnemoLavenderAccent
+import com.mnemo.app.ui.theme.MnemoSoftBlueContainer
+import com.mnemo.app.ui.theme.MnemoSurfaceElevatedLight
 
 /**
  * Geometric faceted crystal emblem reflecting Mnemo's Obsidian-Violet identity.
@@ -69,10 +65,10 @@ fun ObsidianFacetLogo(
         }
         drawPath(
             path = leftFacet,
-            brush = Brush.verticalGradient(listOf(LavenderPastel, VioletPrimary))
+            brush = Brush.verticalGradient(listOf(MnemoCyanAccent, MnemoBluePrimary))
         )
 
-        // Top-right deep violet facet
+        // Top-right bright facet
         val topRightFacet = Path().apply {
             moveTo(w * 0.48f, h * 0.04f)
             lineTo(w * 0.86f, h * 0.40f)
@@ -81,10 +77,10 @@ fun ObsidianFacetLogo(
         }
         drawPath(
             path = topRightFacet,
-            brush = Brush.linearGradient(listOf(VioletGlow, VioletHero))
+            brush = Brush.linearGradient(listOf(MnemoLavenderAccent, MnemoBluePrimary))
         )
 
-        // Bottom-right shadow crystal facet
+        // Bottom-right depth crystal facet
         val bottomRightFacet = Path().apply {
             moveTo(w * 0.86f, h * 0.40f)
             lineTo(w * 0.78f, h * 0.84f)
@@ -94,7 +90,7 @@ fun ObsidianFacetLogo(
         }
         drawPath(
             path = bottomRightFacet,
-            brush = Brush.verticalGradient(listOf(VioletHero, VioletDeep))
+            brush = Brush.verticalGradient(listOf(MnemoBluePrimary, Color(0xFF3956C7)))
         )
     }
 }
@@ -110,8 +106,8 @@ fun ObsidianPillFilterChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val borderColor = if (selected) MaterialTheme.colorScheme.onBackground else ObsidianBorder
-    val bgColor = if (selected) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else Color.Transparent
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val bgColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surface
 
     Surface(
         modifier = modifier.clickable(onClick = onClick),
@@ -133,7 +129,7 @@ fun ObsidianPillFilterChip(
             if (count != null) {
                 Surface(
                     shape = CircleShape,
-                    color = if (selected) VioletPrimary else ObsidianSurfaceElevated
+                    color = if (selected) MnemoBluePrimary else MnemoSurfaceElevatedLight
                 ) {
                     Text(
                         text = count.toString(),
@@ -149,7 +145,7 @@ fun ObsidianPillFilterChip(
 }
 
 /**
- * Floating centered dual-capsule quick action dock: `[+] [Mic]` as featured in the reference UI.
+ * Floating centered dual-capsule quick action dock: `[+] [Ask Mnemo]`.
  */
 @Composable
 fun ObsidianFloatingVoiceDock(
@@ -161,8 +157,8 @@ fun ObsidianFloatingVoiceDock(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, ObsidianBorder.copy(alpha = 0.8f)),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         shadowElevation = 10.dp
     ) {
         Row(
@@ -175,13 +171,13 @@ fun ObsidianFloatingVoiceDock(
                     .size(48.dp)
                     .clickable(onClick = onAddClick),
                 shape = CircleShape,
-                color = ObsidianCanvas
+                color = MnemoSurfaceElevatedLight
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "Add memory",
-                        tint = Color.White,
+                        tint = MnemoBluePrimary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -192,7 +188,7 @@ fun ObsidianFloatingVoiceDock(
                     .height(48.dp)
                     .clickable(onClick = onVoiceClick),
                 shape = RoundedCornerShape(999.dp),
-                color = if (isListening) VioletHero else LavenderPastel.copy(alpha = 0.24f)
+                color = if (isListening) MnemoCyanAccent else MnemoBluePrimary
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 18.dp),
@@ -202,13 +198,13 @@ fun ObsidianFloatingVoiceDock(
                     Icon(
                         imageVector = Icons.Default.Mic,
                         contentDescription = "Ask Mnemo by voice",
-                        tint = if (isListening) Color.White else LavenderSoft,
+                        tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = if (isListening) "Listening" else "Ask Mnemo",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isListening) Color.White else LavenderSoft
+                        color = Color.White
                     )
                 }
             }
@@ -217,7 +213,7 @@ fun ObsidianFloatingVoiceDock(
 }
 
 /**
- * Quote callout with vertical violet bar matching the detail view callout block in the reference.
+ * Quote callout with vertical blue accent bar cleanly harmonized with Light Theme.
  */
 @Composable
 fun ObsidianQuoteCallout(
@@ -235,7 +231,7 @@ fun ObsidianQuoteCallout(
                 .width(3.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(2.dp))
-                .background(VioletPrimary)
+                .background(MnemoBluePrimary)
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -248,7 +244,7 @@ fun ObsidianQuoteCallout(
                 Text(
                     text = sourceLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MnemoBluePrimary
                 )
             }
         }
@@ -260,7 +256,7 @@ fun ObsidianCircleIconButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    containerColor: Color = ObsidianSurfaceElevated,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     size: Dp = 42.dp
 ) {
@@ -270,7 +266,7 @@ fun ObsidianCircleIconButton(
             .clickable(onClick = onClick),
         shape = CircleShape,
         color = containerColor,
-        border = BorderStroke(1.dp, ObsidianBorder.copy(alpha = 0.6f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

@@ -135,18 +135,18 @@ fun SettingsScreen(
                     Text("Appearance", fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
-                            selected = !prefsState.followSystemTheme && prefsState.preferDarkTheme,
-                            onClick = { onSetTheme(true, false) },
-                            label = { Text("Obsidian Dark") }
-                        )
-                        FilterChip(
                             selected = !prefsState.followSystemTheme && !prefsState.preferDarkTheme,
                             onClick = { onSetTheme(false, false) },
-                            label = { Text("Lavender Light") }
+                            label = { Text("Mnemo Light") }
+                        )
+                        FilterChip(
+                            selected = !prefsState.followSystemTheme && prefsState.preferDarkTheme,
+                            onClick = { onSetTheme(true, false) },
+                            label = { Text("Dark") }
                         )
                         FilterChip(
                             selected = prefsState.followSystemTheme,
-                            onClick = { onSetTheme(true, true) },
+                            onClick = { onSetTheme(false, true) },
                             label = { Text("System") }
                         )
                     }

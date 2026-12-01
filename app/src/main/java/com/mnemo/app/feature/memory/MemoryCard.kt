@@ -1,6 +1,7 @@
 package com.mnemo.app.feature.memory
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
@@ -47,7 +50,8 @@ import java.util.Locale
 fun MemoryCard(
     item: MemoryItem,
     onDeleteClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onToggleCloudApproval: ((MemoryItem, Boolean) -> Unit)? = null
 ) {
     val (icon, accentColor) = when (item.sourceType) {
         DataSourceType.CONTACT -> Icons.Default.Contacts to Indigo500
@@ -144,11 +148,61 @@ fun MemoryCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Text(
-                text = "Indexed $formattedDate",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-            )
+            val isCloudApproved = item.metadata["approved_for_future_cloud"] == "true"
+            val syncLabel = when {
+                isCloudApproved -> "PENDING_SYNC (Cloud Not Configured)"
+                item.metadata["sensitivity"]?.equals("INTERNAL", ignoreCase = true) == false -> "LOCAL_ONLY"
+                else -> "NOT_APPROVED"
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Indexed $formattedDate",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                )
+
+                if (onToggleCloudApproval != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isCloudApproved) {
+                            Color(0xFFEEF2FF)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isCloudApproved) Color(0xFF5271E8).copy(alpha = 0.35f)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier.clickable {
+                            onToggleCloudApproval(item, !isCloudApproved)
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isCloudApproved) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                                contentDescription = null,
+                                tint = if (isCloudApproved) Color(0xFF5271E8) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = syncLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isCloudApproved) Color(0xFF5271E8) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

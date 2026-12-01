@@ -52,6 +52,8 @@ import com.mnemo.app.ui.theme.ObsidianSurface
 import com.mnemo.app.ui.theme.Rose500
 import com.mnemo.app.ui.theme.VioletHero
 import com.mnemo.core.model.DataSourceType
+import androidx.compose.material3.LinearProgressIndicator
+import com.mnemo.core.security.VaultLockState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,6 +63,11 @@ fun PrivacyCenterScreen(
     uiState: PrivacyDashboardUiState,
     onToggleBiometric: (Boolean, FragmentActivity?) -> Unit,
     onSetRetentionDays: (Int) -> Unit,
+    onSetFutureCloudSyncIntervalHours: (Int) -> Unit = {},
+    onSetVaultAutoLockTimeout: (Long) -> Unit = {},
+    onToggleFlagSecure: (Boolean) -> Unit = {},
+    onLockVaultNow: () -> Unit = {},
+    onClearCacheNow: () -> Unit = {},
     onPruneNow: () -> Unit,
     onDeleteSourceData: (DataSourceType) -> Unit,
     onRevokeCloudVoiceConsent: () -> Unit,
@@ -137,7 +144,7 @@ fun PrivacyCenterScreen(
                             color = Emerald500
                         )
                         Text(
-                            text = "Indexed Memories: ${uiState.indexedCount} · Vector Chunks: ${uiState.embeddingCount}",
+                            text = "General Temporary: ${uiState.indexedCount} · Private Vault: ${uiState.privateVaultCount} · Vector Chunks: ${uiState.embeddingCount}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -152,7 +159,47 @@ fun PrivacyCenterScreen(
                 }
             }
 
-            // Biometric Lock Card
+            // Real Storage & Privacy Dashboard Card
+            uiState.storageMetrics?.let { metrics ->
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = ObsidianSurface,
+                        border = BorderStroke(1.dp, ObsidianBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Encrypted Storage Metrics",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            StorageBarRow("General Temporary DB", metrics.generalDbBytes, metrics.totalMnemoBytes)
+                            StorageBarRow("Private Memory Vault DB", metrics.privateVaultDbBytes, metrics.totalMnemoBytes)
+                            StorageBarRow("Offline Voice (Vosk)", metrics.voskModelBytes, metrics.totalMnemoBytes)
+                            StorageBarRow("App Cache", metrics.cacheBytes, metrics.totalMnemoBytes)
+                            val freeMb = metrics.availableDeviceStorageBytes / (1024L * 1024L)
+                            val totalMb = metrics.totalMnemoBytes / (1024L * 1024L)
+                            Text(
+                                text = "Total Mnemo Footprint: ${totalMb} MB · Free Device Storage: ${freeMb} MB · Cloud Approved Pending: ${metrics.cloudEligibleApprovedCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (metrics.isLowStorage) Rose500 else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = onClearCacheNow,
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text("Clear Temporary Cache")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Future Cloud Archiving Card (Disabled Locally)
             item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -160,24 +207,113 @@ fun PrivacyCenterScreen(
                     border = BorderStroke(1.dp, ObsidianBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Biometric Vault Lock", fontWeight = FontWeight.Bold)
-                            Text(
-                                text = uiState.biometricStatus,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Text("Future Cloud Archiving", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = uiState.futureCloudStatusText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Only explicitly approved Temporary General Memory items will sync once configured. Private Vault records never sync.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(6 to "6h", 12 to "12h", 24 to "24h", 48 to "48h").forEach { (hrs, label) ->
+                                FilterChip(
+                                    selected = uiState.futureCloudSyncIntervalHours == hrs,
+                                    onClick = { onSetFutureCloudSyncIntervalHours(hrs) },
+                                    label = { Text("Sync: $label") }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Biometric Lock, Vault Auto-Lock & FLAG_SECURE Screen Protection
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = ObsidianSurface,
+                    border = BorderStroke(1.dp, ObsidianBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Biometric Vault Lock", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${uiState.biometricStatus} · Vault is ${if (uiState.isVaultLocked) "Locked" else "Unlocked"}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = uiState.isBiometricLockEnabled,
+                                onCheckedChange = { onToggleBiometric(it, activity) },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VioletHero)
                             )
                         }
-                        Switch(
-                            checked = uiState.isBiometricLockEnabled,
-                            onCheckedChange = { onToggleBiometric(it, activity) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VioletHero)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Screen Capture Shield (FLAG_SECURE)", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "Block screenshots & recent-apps preview thumbnails",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = uiState.flagSecureEnabled,
+                                onCheckedChange = onToggleFlagSecure,
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VioletHero)
+                            )
+                        }
+                        Text("Vault Auto-Lock Inactivity Timeout", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                VaultLockState.TIMEOUT_IMMEDIATE_MS to "Immediate",
+                                VaultLockState.TIMEOUT_1_MIN_MS to "1m",
+                                VaultLockState.TIMEOUT_5_MIN_MS to "5m",
+                                VaultLockState.TIMEOUT_15_MIN_MS to "15m"
+                            ).forEach { (ms, label) ->
+                                FilterChip(
+                                    selected = uiState.vaultAutoLockTimeoutMs == ms,
+                                    onClick = { onSetVaultAutoLockTimeout(ms) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        if (!uiState.isVaultLocked) {
+                            OutlinedButton(
+                                onClick = onLockVaultNow,
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text("Lock Private Vault Now")
+                            }
+                        }
                     }
                 }
             }
@@ -199,7 +335,7 @@ fun PrivacyCenterScreen(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf(7 to "7 Days", 30 to "30 Days", 90 to "90 Days", 0 to "Keep Forever").forEach { (days, label) ->
+                            listOf(3 to "3 Days", 7 to "7 Days", 15 to "15 Days", 30 to "30 Days").forEach { (days, label) ->
                                 FilterChip(
                                     selected = uiState.dataRetentionDays == days,
                                     onClick = { onSetRetentionDays(days) },
@@ -378,6 +514,27 @@ fun PrivacyCenterScreen(
             dismissButton = {
                 TextButton(onClick = { showWipeStepTwo = false }) { Text("Abort") }
             }
+        )
+    }
+}
+
+@Composable
+private fun StorageBarRow(
+    label: String,
+    bytes: Long,
+    totalBytes: Long
+) {
+    val kb = bytes / 1024L
+    val formatted = if (kb >= 1024L) String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0)) else "$kb KB"
+    val progress = if (totalBytes > 0L) (bytes.toFloat() / totalBytes.toFloat()).coerceIn(0.02f, 1f) else 0f
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text(formatted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+        }
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

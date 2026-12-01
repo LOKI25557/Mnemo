@@ -17,6 +17,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,11 +35,12 @@ import com.mnemo.core.model.DataSourceType
 @Composable
 fun AddMemoryDialog(
     onDismissRequest: () -> Unit,
-    onConfirm: (title: String, content: String, sourceType: DataSourceType) -> Unit
+    onConfirm: (title: String, content: String, sourceType: DataSourceType, approveForFutureCloud: Boolean) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var selectedSourceType by remember { mutableStateOf(DataSourceType.MESSAGE) }
+    var approveForFutureCloud by remember { mutableStateOf(false) }
     var dropdownExpanded by remember { mutableStateOf(false) }
 
     val canSave = title.isNotBlank() || content.isNotBlank()
@@ -69,7 +72,7 @@ fun AddMemoryDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Title / Summary") },
-                    placeholder = { Text("e.g. WiFi Password, Passport Number") },
+                    placeholder = { Text("e.g. Project Kickoff Notes, Dentist Appointment") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -79,7 +82,7 @@ fun AddMemoryDialog(
                     value = content,
                     onValueChange = { content = it },
                     label = { Text("Content / Details") },
-                    placeholder = { Text("e.g. Home WiFi: SecretCode987") },
+                    placeholder = { Text("e.g. Discuss Q3 timeline with Priya on Friday") },
                     minLines = 3,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth()
@@ -115,13 +118,36 @@ fun AddMemoryDialog(
                         }
                     }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Approve for Future Cloud Sync",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Not configured — coming in a future update. Confidential notes stay Vault-only.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = approveForFutureCloud,
+                        onCheckedChange = { approveForFutureCloud = it }
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     if (canSave) {
-                        onConfirm(title.trim(), content.trim(), selectedSourceType)
+                        onConfirm(title.trim(), content.trim(), selectedSourceType, approveForFutureCloud)
                         onDismissRequest()
                     }
                 },

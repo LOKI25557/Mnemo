@@ -12,6 +12,7 @@ data class ChatUiState(
     val errorMessage: String? = null,
     val voiceState: VoiceState = VoiceState.IDLE,
     val partialTranscript: String = "",
+    val audioLevel: Float = 0f,
     val isAutoSpeakEnabled: Boolean = true,
     val voiceMode: VoiceMode = VoiceMode.PRIVATE_OFFLINE,
     val voiceModeLabel: String = "Offline Voice",

@@ -1,5 +1,13 @@
 package com.mnemo.app.feature.memory
 
+import androidx.fragment.app.FragmentActivity
+import com.mnemo.core.model.privacy.PrivacyAction
+import com.mnemo.core.model.security.BiometricAuthManager
+import com.mnemo.core.model.vault.PrivateVaultRepository
+import com.mnemo.core.security.MnemoBiometricManager
+import com.mnemo.core.security.MnemoPrivacyShield
+import com.mnemo.core.security.VaultLockManager
+
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,7 +34,11 @@ class MemoriesViewModel(
     private val embeddingRepository: EmbeddingRepository? = null,
     private val memoryIngestionPipeline: MemoryIngestionPipeline? = null,
     private val whatsAppArchiveManager: WhatsAppArchiveManager? = null,
-    private val sharedImportCoordinator: SharedImportCoordinator? = null
+    private val sharedImportCoordinator: SharedImportCoordinator? = null,
+    private val privateVaultRepository: PrivateVaultRepository? = null,
+    private val vaultLockManager: VaultLockManager? = null,
+    private val biometricAuthManager: BiometricAuthManager? = null,
+    private val privacyShield: MnemoPrivacyShield = MnemoPrivacyShield()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MemoriesUiState())
@@ -35,18 +47,87 @@ class MemoriesViewModel(
     init {
         loadMemories()
         observeCount()
+        observePrivateVault()
         observeSharedImports()
         refreshArchives()
     }
 
+    fun selectVaultTab(tab: MemoryVaultTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+        if (tab == MemoryVaultTab.PRIVATE_VAULT) {
+            loadPrivateVaultRecords()
+        } else {
+            loadMemories()
+        }
+    }
+
+    fun unlockPrivateVault(activity: FragmentActivity?) {
+        val lockManager = vaultLockManager
+        if (biometricAuthManager?.canAuthenticate() == true && activity != null) {
+            viewModelScope.launch {
+                val verified = if (biometricAuthManager is MnemoBiometricManager) {
+                    biometricAuthManager.authenticateWithActivity(
+                        activity = activity,
+                        title = "Unlock Private Memory Vault",
+                        subtitle = "Verify identity to read local-only confidential records"
+                    )
+                } else {
+                    biometricAuthManager.authenticate(
+                        title = "Unlock Private Memory Vault",
+                        subtitle = "Verify identity to read local-only confidential records"
+                    )
+                }
+                if (verified) {
+                    lockManager?.unlock()
+                    loadPrivateVaultRecords()
+                } else {
+                    _uiState.update {
+                        it.copy(userNotification = "Biometric unlock cancelled or failed")
+                    }
+                }
+            }
+        } else {
+            lockManager?.unlock()
+            loadPrivateVaultRecords()
+        }
+    }
+
+    fun lockPrivateVault() {
+        vaultLockManager?.lock()
+        _uiState.update { it.copy(isVaultLocked = true, privateVaultRecords = emptyList()) }
+    }
+
     fun onSearchQueryChanged(newQuery: String) {
         _uiState.update { it.copy(searchQuery = newQuery) }
-        loadMemories(newQuery, _uiState.value.selectedSourceFilter)
+        if (_uiState.value.activeTab == MemoryVaultTab.PRIVATE_VAULT) {
+            loadPrivateVaultRecords(newQuery)
+        } else {
+            loadMemories(newQuery, _uiState.value.selectedSourceFilter)
+        }
     }
 
     fun onSourceFilterSelected(sourceType: DataSourceType?) {
         _uiState.update { it.copy(selectedSourceFilter = sourceType) }
-        loadMemories(_uiState.value.searchQuery, sourceType)
+        if (_uiState.value.activeTab == MemoryVaultTab.GENERAL_TEMPORARY) {
+            loadMemories(_uiState.value.searchQuery, sourceType)
+        }
+    }
+
+    fun loadPrivateVaultRecords(query: String = _uiState.value.searchQuery) {
+        val repo = privateVaultRepository ?: return
+        if (vaultLockManager?.state?.value?.isLocked == true) {
+            _uiState.update { it.copy(isVaultLocked = true, privateVaultRecords = emptyList()) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val records = repo.search(query.trim(), limit = 80)
+                _uiState.update { it.copy(privateVaultRecords = records, isVaultLocked = false, isLoading = false) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isLoading = false, userNotification = "Vault load failed: ${e.message}") }
+            }
+        }
     }
 
     fun loadMemories(
@@ -77,28 +158,119 @@ class MemoriesViewModel(
         }
     }
 
-    fun addMemory(title: String, content: String, sourceType: DataSourceType) {
+    fun addMemory(
+        title: String,
+        content: String,
+        sourceType: DataSourceType,
+        approveForFutureCloud: Boolean = false
+    ) {
         viewModelScope.launch {
             try {
+                val resolvedTitle = title.ifBlank { "Memory Note" }
+                val resolvedContent = content.ifBlank { title }
+                val evaluation = privacyShield.evaluate(
+                    text = resolvedContent,
+                    title = resolvedTitle,
+                    sourceType = sourceType,
+                    isApprovedForCloud = approveForFutureCloud
+                )
+                if (evaluation.action == PrivacyAction.DISCARD_SECRET) {
+                    _uiState.update {
+                        it.copy(userNotification = privacyShield.buildSecretRedirectionMessage(evaluation.reasons))
+                    }
+                    return@launch
+                }
+
                 val item = MemoryItem(
                     id = "mem_${UUID.randomUUID().toString().take(8)}",
                     sourceType = sourceType,
-                    title = title.ifBlank { "Memory Note" },
-                    content = content.ifBlank { title },
-                    timestamp = System.currentTimeMillis()
+                    title = resolvedTitle,
+                    content = resolvedContent,
+                    timestamp = System.currentTimeMillis(),
+                    metadata = buildMap {
+                        put("manual_entry", "true")
+                        if (approveForFutureCloud && evaluation.action == PrivacyAction.STORE_TEMPORARY_LOCAL) {
+                            put("approved_for_future_cloud", "true")
+                        }
+                    }
                 )
-                memoryRepository.insert(item)
-                try {
-                    embeddingIndexManager?.indexMemory(item)
-                } catch (_: Exception) {}
+                if (memoryIngestionPipeline != null) {
+                    memoryIngestionPipeline.ingestItems(
+                        items = listOf(item),
+                        sourceType = sourceType,
+                        action = "MANUAL_MEMORY_ADD"
+                    )
+                } else {
+                    memoryRepository.insert(item)
+                    try {
+                        embeddingIndexManager?.indexMemory(item)
+                    } catch (_: Exception) {}
+                }
+                val destination = if (evaluation.action == PrivacyAction.STORE_PRIVATE_VAULT) {
+                    "Private Memory Vault"
+                } else {
+                    "Temporary General Memory"
+                }
                 _uiState.update {
-                    it.copy(userNotification = "Saved \"${item.title}\" to encrypted memory")
+                    it.copy(userNotification = "Saved \"${item.title}\" to $destination")
                 }
                 loadMemories()
+                loadPrivateVaultRecords()
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(userNotification = "Error adding memory: ${e.message}")
                 }
+            }
+        }
+    }
+
+    fun deletePrivateVaultRecord(id: String) {
+        val repo = privateVaultRepository ?: return
+        viewModelScope.launch {
+            try {
+                repo.deleteById(id)
+                _uiState.update { it.copy(userNotification = "Private Vault record removed") }
+                loadPrivateVaultRecords()
+            } catch (e: Exception) {
+                _uiState.update { it.copy(userNotification = "Failed to delete vault record: ${e.message}") }
+            }
+        }
+    }
+
+    fun toggleCloudApproval(item: MemoryItem, approved: Boolean) {
+        viewModelScope.launch {
+            try {
+                val eval = privacyShield.evaluate(
+                    text = item.content,
+                    title = item.title,
+                    sourceType = item.sourceType,
+                    sourcePackage = item.metadata["package"] ?: item.metadata["source_package"],
+                    isApprovedForCloud = approved
+                )
+                if (approved && eval.action != PrivacyAction.STORE_TEMPORARY_LOCAL) {
+                    _uiState.update {
+                        it.copy(userNotification = "Restricted or confidential items cannot be approved for future cloud archiving.")
+                    }
+                    return@launch
+                }
+                val updatedMeta = item.metadata.toMutableMap().apply {
+                    put("approved_for_future_cloud", approved.toString())
+                    put("sync_state", if (approved) "PENDING_SYNC" else "NOT_APPROVED")
+                }
+                val updated = item.copy(metadata = updatedMeta)
+                memoryRepository.insert(updated)
+                _uiState.update {
+                    it.copy(
+                        userNotification = if (approved) {
+                            "Approved for future cloud sync (Not configured — coming in a future update.)"
+                        } else {
+                            "Marked local-only (not approved for cloud)"
+                        }
+                    )
+                }
+                loadMemories()
+            } catch (e: Exception) {
+                _uiState.update { it.copy(userNotification = "Could not update approval: ${e.message}") }
             }
         }
     }
@@ -264,8 +436,8 @@ class MemoriesViewModel(
                     MemoryItem(
                         id = "demo_03",
                         sourceType = DataSourceType.MESSAGE,
-                        title = "Office WiFi Password (Sample Data)",
-                        content = "Guest WiFi SSID: MnemoHQ, Password: MnemoLocalEncrypted2026",
+                        title = "Team Standup Notes (Sample Data)",
+                        content = "Discussed Mnemo Light Theme redesign and offline retrieval latency targets for Friday sprint.",
                         sourceUri = "content://sms/demo/3"
                     )
                 )
@@ -296,6 +468,30 @@ class MemoriesViewModel(
                     _uiState.update { it.copy(totalCount = count) }
                 }
             } catch (_: Exception) {}
+        }
+    }
+
+    private fun observePrivateVault() {
+        privateVaultRepository?.let { repo ->
+            viewModelScope.launch {
+                try {
+                    repo.observeCount().collect { count ->
+                        _uiState.update { it.copy(privateVaultCount = count) }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+        vaultLockManager?.let { manager ->
+            viewModelScope.launch {
+                manager.state.collect { lockState ->
+                    _uiState.update { it.copy(isVaultLocked = lockState.isLocked) }
+                    if (!lockState.isLocked && _uiState.value.activeTab == MemoryVaultTab.PRIVATE_VAULT) {
+                        loadPrivateVaultRecords()
+                    } else if (lockState.isLocked) {
+                        _uiState.update { it.copy(privateVaultRecords = emptyList()) }
+                    }
+                }
+            }
         }
     }
 

@@ -269,6 +269,11 @@ fun MnemoNavHost(
                     onSourceFilterSelected = memoriesViewModel::onSourceFilterSelected,
                     onAddMemory = memoriesViewModel::addMemory,
                     onDeleteMemory = memoriesViewModel::deleteMemory,
+                    onSelectVaultTab = memoriesViewModel::selectVaultTab,
+                    onUnlockPrivateVault = memoriesViewModel::unlockPrivateVault,
+                    onLockPrivateVault = memoriesViewModel::lockPrivateVault,
+                    onDeletePrivateVaultRecord = memoriesViewModel::deletePrivateVaultRecord,
+                    onToggleCloudApproval = memoriesViewModel::toggleCloudApproval,
                     onSeedDemoData = memoriesViewModel::seedDemoData,
                     onImportDocumentUri = memoriesViewModel::importSafDocument,
                     onImportFolderUri = memoriesViewModel::importSafFolder,
@@ -338,7 +343,11 @@ fun MnemoNavHost(
                     onSyncAllNow = dsViewModel::syncAllNow,
                     onRefresh = dsViewModel::refresh,
                     onClearBanner = dsViewModel::clearBanner,
-                    onNavigateBack = { navController.popBackStack() }
+                    onNavigateBack = { navController.popBackStack() },
+                    onUpdateGmailClientId = dsViewModel::updateGmailClientId,
+                    onSaveGmailClientId = dsViewModel::saveGmailClientId,
+                    onBuildGmailSignInIntent = dsViewModel::buildGmailSignInIntent,
+                    onDisconnectGmail = dsViewModel::disconnectGmail
                 )
             }
 
@@ -350,6 +359,11 @@ fun MnemoNavHost(
                     uiState = privacyUiState,
                     onToggleBiometric = privacyViewModel::toggleBiometricLock,
                     onSetRetentionDays = privacyViewModel::setRetentionDays,
+                    onSetFutureCloudSyncIntervalHours = privacyViewModel::setFutureCloudSyncIntervalHours,
+                    onSetVaultAutoLockTimeout = privacyViewModel::setVaultAutoLockTimeout,
+                    onToggleFlagSecure = privacyViewModel::toggleFlagSecure,
+                    onLockVaultNow = privacyViewModel::lockVaultNow,
+                    onClearCacheNow = privacyViewModel::clearCacheNow,
                     onPruneNow = privacyViewModel::pruneExpiredMemoriesNow,
                     onDeleteSourceData = privacyViewModel::deleteSourceData,
                     onRevokeCloudVoiceConsent = privacyViewModel::revokeCloudVoiceConsent,

@@ -23,11 +23,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mnemo.app.background.ingestion.WhatsAppArchiveInfo
-import com.mnemo.app.ui.theme.LavenderPastel
-import com.mnemo.app.ui.theme.ObsidianBorder
-import com.mnemo.app.ui.theme.ObsidianSurfaceElevated
+import com.mnemo.app.ui.theme.MnemoBluePrimary
+import com.mnemo.app.ui.theme.MnemoBorderLight
+import com.mnemo.app.ui.theme.MnemoSurfaceElevatedLight
 import com.mnemo.app.ui.theme.Rose500
-import com.mnemo.app.ui.theme.VioletHero
 import com.mnemo.intelligence.ingestion.WhatsAppParsePreview
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -58,8 +57,8 @@ fun WhatsAppImportPreviewDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = ObsidianSurfaceElevated,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    color = MnemoSurfaceElevatedLight,
+                    border = BorderStroke(1.dp, MnemoBorderLight),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -67,7 +66,7 @@ fun WhatsAppImportPreviewDialog(
                             text = preview.chatName,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = LavenderPastel
+                            color = MnemoBluePrimary
                         )
                         Text(
                             text = "${preview.parsedMessages} messages parsed (${preview.skippedSystemMessages} system, ${preview.skippedMediaPlaceholders} media skipped)",
@@ -98,7 +97,7 @@ fun WhatsAppImportPreviewDialog(
             Button(
                 onClick = onConfirmImport,
                 enabled = preview.parsedMessages > 0,
-                colors = ButtonDefaults.buttonColors(containerColor = VioletHero, contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(containerColor = MnemoBluePrimary, contentColor = Color.White)
             ) {
                 Text("Encrypt & Import")
             }
@@ -132,8 +131,8 @@ fun ManageWhatsAppArchivesDialog(
                     archives.forEach { archive ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = ObsidianSurfaceElevated,
-                            border = BorderStroke(1.dp, ObsidianBorder),
+                            color = MnemoSurfaceElevatedLight,
+                            border = BorderStroke(1.dp, MnemoBorderLight),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(

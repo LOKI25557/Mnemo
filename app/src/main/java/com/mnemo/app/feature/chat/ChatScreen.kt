@@ -82,6 +82,7 @@ import com.mnemo.app.feature.memory.AddMemoryDialog
 import com.mnemo.app.feature.voice.core.VoiceState
 import com.mnemo.app.feature.voice.provider.ConversationalAgentMode
 import com.mnemo.app.feature.voice.provider.ConversationalConnectionState
+import com.mnemo.app.ui.components.MnemoReactiveWaveform
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.Indigo500
 import com.mnemo.app.ui.theme.Sky400
@@ -93,7 +94,7 @@ fun ChatScreen(
     uiState: ChatUiState,
     onInputTextChanged: (String) -> Unit,
     onSendMessage: () -> Unit,
-    onSaveMemory: (title: String, content: String, sourceType: DataSourceType) -> Unit,
+    onSaveMemory: (title: String, content: String, sourceType: DataSourceType, approveForFutureCloud: Boolean) -> Unit,
     onClearChat: () -> Unit,
     onClearError: () -> Unit,
     modifier: Modifier = Modifier,
@@ -346,10 +347,12 @@ fun ChatScreen(
                                     Text("Send")
                                 }
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = Sky400
+                            Spacer(modifier = Modifier.height(6.dp))
+                            MnemoReactiveWaveform(
+                                voiceState = uiState.voiceState,
+                                amplitude = uiState.audioLevel,
+                                height = 40.dp,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -571,8 +574,8 @@ fun ChatScreen(
     if (showAddMemoryDialog) {
         AddMemoryDialog(
             onDismissRequest = { showAddMemoryDialog = false },
-            onConfirm = { title, content, sourceType ->
-                onSaveMemory(title, content, sourceType)
+            onConfirm = { title, content, sourceType, approveCloud ->
+                onSaveMemory(title, content, sourceType, approveCloud)
             }
         )
     }

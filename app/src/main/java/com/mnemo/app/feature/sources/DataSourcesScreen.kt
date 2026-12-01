@@ -26,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +51,7 @@ import com.mnemo.app.ui.theme.ObsidianBorder
 import com.mnemo.app.ui.theme.ObsidianSurface
 import com.mnemo.app.ui.theme.ObsidianSurfaceElevated
 import com.mnemo.app.ui.theme.VioletHero
+import com.mnemo.core.model.connector.EmailAuthState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,13 +63,23 @@ fun DataSourcesScreen(
     onSyncAllNow: () -> Unit,
     onRefresh: () -> Unit,
     onClearBanner: () -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onUpdateGmailClientId: (String) -> Unit = {},
+    onSaveGmailClientId: () -> Unit = {},
+    onBuildGmailSignInIntent: () -> Intent? = { null },
+    onDisconnectGmail: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     val runtimePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        onRefresh()
+    }
+
+    val gmailAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
     ) {
         onRefresh()
     }
@@ -129,6 +141,77 @@ fun DataSourcesScreen(
             if (uiState.isSyncing) {
                 item {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = VioletHero)
+                }
+            }
+
+            // Read-Only Gmail OAuth Card (Hybrid Flavor)
+            item {
+                val gmail = uiState.gmailStatus
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = ObsidianSurface,
+                    border = BorderStroke(1.dp, ObsidianBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Gmail (Read-Only)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (!uiState.isHybridFlavor) {
+                                        "Offline build — network disabled cleanly"
+                                    } else {
+                                        "Status: ${gmail.authState.name} · ${gmail.connectedEmail ?: "No account"}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (gmail.authState == EmailAuthState.CONNECTED) Emerald500 else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Text(
+                            text = gmail.statusDetail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (uiState.isHybridFlavor) {
+                            OutlinedTextField(
+                                value = uiState.gmailClientIdInput,
+                                onValueChange = onUpdateGmailClientId,
+                                label = { Text("Google Cloud OAuth 2.0 Client ID") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = onSaveGmailClientId) {
+                                    Text("Save ID")
+                                }
+                                if (gmail.authState == EmailAuthState.CONNECTED) {
+                                    OutlinedButton(onClick = onDisconnectGmail) {
+                                        Text("Disconnect")
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            val authIntent = onBuildGmailSignInIntent()
+                                            if (authIntent != null) {
+                                                gmailAuthLauncher.launch(authIntent)
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = VioletHero, contentColor = Color.White)
+                                    ) {
+                                        Text("Sign In with Gmail")
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

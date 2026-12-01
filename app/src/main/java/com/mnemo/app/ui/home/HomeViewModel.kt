@@ -6,14 +6,17 @@ import com.mnemo.app.BuildConfig
 import com.mnemo.app.background.reminders.ReminderScheduler
 import com.mnemo.app.feature.bubble.BubbleOverlayController
 import com.mnemo.app.feature.bubble.OverlayPermissionManager
+import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
 import com.mnemo.connectors.framework.ConnectorManager
 import com.mnemo.core.model.DataSourceType
 import com.mnemo.core.model.ReminderItem
 import com.mnemo.core.model.ReminderStatus
 import com.mnemo.core.model.connector.CalendarConnector
+import com.mnemo.core.model.vault.PrivateVaultRepository
 import com.mnemo.core.model.repository.MemoryRepository
 import com.mnemo.core.model.repository.ReminderRepository
+import com.mnemo.core.security.VaultLockManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,7 +32,10 @@ class HomeViewModel(
     private val calendarConnector: CalendarConnector? = null,
     private val connectorManager: ConnectorManager? = null,
     private val reminderScheduler: ReminderScheduler? = null,
-    private val voiceConsentManager: VoiceConsentManager? = null
+    private val voiceConsentManager: VoiceConsentManager? = null,
+    private val privateVaultRepository: PrivateVaultRepository? = null,
+    private val vaultLockManager: VaultLockManager? = null,
+    private val voiceManager: VoiceManager? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -39,6 +45,8 @@ class HomeViewModel(
 
     init {
         observeMemoryCount()
+        observePrivateVaultState()
+        observeVoiceActivity()
         observeReminders()
         observeVoicePreferences()
         loadRecentMemories()
@@ -189,6 +197,39 @@ class HomeViewModel(
         viewModelScope.launch {
             controller.observeOverlayVisible().collect { isActive ->
                 _uiState.update { it.copy(isFloatingBubbleActive = isActive) }
+            }
+        }
+    }
+
+    private fun observePrivateVaultState() {
+        privateVaultRepository?.let { repo ->
+            viewModelScope.launch {
+                try {
+                    repo.observeCount().collect { count ->
+                        _uiState.update { it.copy(privateVaultCount = count) }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+        vaultLockManager?.let { lock ->
+            viewModelScope.launch {
+                lock.state.collect { state ->
+                    _uiState.update { it.copy(isVaultLocked = state.isLocked) }
+                }
+            }
+        }
+    }
+
+    private fun observeVoiceActivity() {
+        val vm = voiceManager ?: return
+        viewModelScope.launch {
+            vm.voiceState.collect { state ->
+                _uiState.update { it.copy(voiceState = state) }
+            }
+        }
+        viewModelScope.launch {
+            vm.audioLevel.collect { level ->
+                _uiState.update { it.copy(audioLevel = level) }
             }
         }
     }

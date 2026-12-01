@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mnemo.app.feature.memory.MemoryCard
 import com.mnemo.app.feature.voice.provider.VoiceMode
+import com.mnemo.app.ui.components.MnemoReactiveWaveform
 import com.mnemo.app.ui.components.ObsidianCircleIconButton
 import com.mnemo.app.ui.components.ObsidianFacetLogo
 import com.mnemo.app.ui.components.ObsidianFloatingVoiceDock
@@ -60,6 +61,13 @@ import com.mnemo.app.ui.components.ObsidianPillFilterChip
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.LavenderPastel
 import com.mnemo.app.ui.theme.LavenderSoft
+import com.mnemo.app.ui.theme.MnemoBlueDeep
+import com.mnemo.app.ui.theme.MnemoBluePrimary
+import com.mnemo.app.ui.theme.MnemoBorderLight
+import com.mnemo.app.ui.theme.MnemoCyanAccent
+import com.mnemo.app.ui.theme.MnemoSurfaceLight
+import com.mnemo.app.ui.theme.MnemoTextPrimaryLight
+import com.mnemo.app.ui.theme.MnemoTextSecondaryLight
 import com.mnemo.app.ui.theme.ObsidianBorder
 import com.mnemo.app.ui.theme.ObsidianCanvas
 import com.mnemo.app.ui.theme.ObsidianSurface
@@ -293,7 +301,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Left Hero Violet Card: Commitments & Reminders Checklist
+                    // Left Hero Blue Card: Commitments & Reminders Checklist
                     Surface(
                         modifier = Modifier
                             .weight(1f)
@@ -307,7 +315,7 @@ fun HomeScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(VioletPrimary, VioletHero)
+                                        listOf(MnemoBluePrimary, MnemoBlueDeep)
                                     )
                                 )
                                 .padding(16.dp),
@@ -322,19 +330,19 @@ fun HomeScreen(
                                     text = "Tasks &\nReminders",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF14111E),
+                                    color = Color.White,
                                     modifier = Modifier.weight(1f).padding(end = 6.dp)
                                 )
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.14f),
+                                    color = Color.White.copy(alpha = 0.22f),
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.FavoriteBorder,
                                             contentDescription = null,
-                                            tint = Color(0xFF14111E),
+                                            tint = Color.White,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -381,7 +389,7 @@ fun HomeScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0xFF936DFF), VioletDeep)
+                                        listOf(Color(0xFF5271E8), Color(0xFF58C6E7))
                                     )
                                 )
                                 .padding(16.dp),
@@ -407,12 +415,12 @@ fun HomeScreen(
                                             "${uiState.todayEvents.size} events today"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = LavenderSoft
+                                        color = Color.White.copy(alpha = 0.85f)
                                     )
                                 }
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.22f),
+                                    color = Color.White.copy(alpha = 0.22f),
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -428,7 +436,7 @@ fun HomeScreen(
 
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
-                                color = Color.Black.copy(alpha = 0.22f),
+                                color = Color.White.copy(alpha = 0.22f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
@@ -446,7 +454,7 @@ fun HomeScreen(
                                     Text(
                                         text = "Open Activity Hub →",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = LavenderPastel
+                                        color = Color.White.copy(alpha = 0.9f)
                                     )
                                 }
                             }
@@ -455,7 +463,7 @@ fun HomeScreen(
                 }
             }
 
-            // 5. Full-width Soft Lavender Bento Card (Vault & Connected Sources)
+            // 5. Full-width Light Dual-Memory & Data Sources Bento Card
             item {
                 val activeConnectors = uiState.connectorStatuses.count { it.isEnabled && it.hasPermission }
                 val totalLocalConnectors = uiState.connectorStatuses.count { !it.descriptor.isOnline }
@@ -464,7 +472,9 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .clickable { onNavigateToDataSources() },
                     shape = RoundedCornerShape(28.dp),
-                    color = LavenderPastel
+                    color = MnemoSurfaceLight,
+                    border = BorderStroke(1.dp, MnemoBorderLight),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
@@ -477,14 +487,14 @@ fun HomeScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = ObsidianCanvas,
+                                color = Color(0xFFEEF2FF),
                                 modifier = Modifier.size(46.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Default.UploadFile,
+                                        imageVector = Icons.Default.Lock,
                                         contentDescription = null,
-                                        tint = LavenderPastel,
+                                        tint = MnemoBluePrimary,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -492,32 +502,70 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column {
                                 Text(
-                                    text = "${uiState.totalMemoriesCount} Encrypted Memories",
+                                    text = "${uiState.totalMemoriesCount} General · ${uiState.privateVaultCount} Vault ${if (uiState.isVaultLocked) "(Locked)" else "(Unlocked)"}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFF2D2545)
+                                    color = MnemoTextSecondaryLight
                                 )
                                 Text(
                                     text = "Data Sources ($activeConnectors/$totalLocalConnectors active)",
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = ObsidianCanvas
+                                    color = MnemoTextPrimaryLight
                                 )
                             }
                         }
                         Surface(
                             shape = CircleShape,
-                            color = ObsidianCanvas.copy(alpha = 0.1f),
+                            color = Color(0xFFEEF2FF),
                             modifier = Modifier.size(36.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                     contentDescription = "Manage Data Sources",
-                                    tint = ObsidianCanvas,
+                                    tint = MnemoBluePrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            // 5b. Live Reactive Mnemo Voice Waveform Strip
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MnemoSurfaceLight,
+                    border = BorderStroke(1.dp, MnemoBorderLight),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigateToChat() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(0.95f)) {
+                            Text(
+                                text = "Mnemo Voice",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MnemoTextPrimaryLight
+                            )
+                            Text(
+                                text = "$modeLabel · Tap to ask",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MnemoTextSecondaryLight
+                            )
+                        }
+                        MnemoReactiveWaveform(
+                            voiceState = uiState.voiceState,
+                            amplitude = uiState.audioLevel,
+                            height = 42.dp,
+                            modifier = Modifier.weight(1.3f)
+                        )
                     }
                 }
             }
@@ -642,7 +690,7 @@ private fun BentoChecklistPill(
             .clip(RoundedCornerShape(999.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(999.dp),
-        color = Color.Black.copy(alpha = 0.22f)
+        color = Color.White.copy(alpha = 0.20f)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -651,7 +699,7 @@ private fun BentoChecklistPill(
             Icon(
                 imageVector = if (checked) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                 contentDescription = null,
-                tint = if (checked) LavenderSoft else Color.White.copy(alpha = 0.85f),
+                tint = Color.White,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))

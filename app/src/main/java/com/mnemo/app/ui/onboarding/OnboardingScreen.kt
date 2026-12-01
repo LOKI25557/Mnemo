@@ -59,9 +59,9 @@ fun OnboardingScreen(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        ObsidianCanvas,
-                        Color(0xFF161321),
-                        ObsidianCanvas
+                        MaterialTheme.colorScheme.background,
+                        Color(0xFFEEF3FE),
+                        MaterialTheme.colorScheme.background
                     )
                 )
             )

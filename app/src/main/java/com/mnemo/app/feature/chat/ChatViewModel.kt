@@ -1,5 +1,9 @@
 package com.mnemo.app.feature.chat
 
+import com.mnemo.app.background.ingestion.MemoryIngestionPipeline
+import com.mnemo.core.model.privacy.PrivacyAction
+import com.mnemo.core.security.MnemoPrivacyShield
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mnemo.app.feature.voice.core.VoiceManager
@@ -29,7 +33,9 @@ class ChatViewModel(
     private val voiceManager: VoiceManager? = null,
     private val voiceConsentManager: VoiceConsentManager? = null,
     private val hybridSpeechRouter: HybridSpeechRouter? = null,
-    private val conversationalAgentBridge: ConversationalAgentBridge? = null
+    private val conversationalAgentBridge: ConversationalAgentBridge? = null,
+    private val memoryIngestionPipeline: MemoryIngestionPipeline? = null,
+    private val privacyShield: MnemoPrivacyShield = MnemoPrivacyShield()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -65,6 +71,11 @@ class ChatViewModel(
             viewModelScope.launch {
                 vm.partialTranscript.collect { partial ->
                     _uiState.update { it.copy(partialTranscript = partial) }
+                }
+            }
+            viewModelScope.launch {
+                vm.audioLevel.collect { level ->
+                    _uiState.update { it.copy(audioLevel = level) }
                 }
             }
             viewModelScope.launch {
@@ -185,29 +196,62 @@ class ChatViewModel(
                     }
                 } else if (isMemorySaveIntent(rawQuery)) {
                     val memoryContent = extractMemoryContent(rawQuery)
-                    val memoryItem = MemoryItem(
-                        id = "mem_${UUID.randomUUID().toString().take(8)}",
-                        sourceType = DataSourceType.MESSAGE,
-                        title = memoryContent.take(40).ifBlank { "User Memory" },
-                        content = memoryContent,
-                        timestamp = System.currentTimeMillis()
+                    val titleCandidate = memoryContent.take(40).ifBlank { "User Memory" }
+                    val evaluation = privacyShield.evaluate(
+                        text = memoryContent,
+                        title = titleCandidate,
+                        sourceType = DataSourceType.MESSAGE
                     )
-                    memoryRepository.insert(memoryItem)
-
-                    val reply = "Memory saved to encrypted local storage:\n\n\"${memoryItem.content}\""
-                    val assistantMessage = ChatMessage(
-                        sender = MessageSender.ASSISTANT,
-                        text = reply,
-                        sources = listOf(memoryItem.toSourceReference())
-                    )
-                    _uiState.update { state ->
-                        state.copy(
-                            messages = state.messages + assistantMessage,
-                            isLoading = false
+                    if (evaluation.action == PrivacyAction.DISCARD_SECRET) {
+                        val redirectMsg = privacyShield.buildSecretRedirectionMessage(evaluation.reasons)
+                        val warnMessage = ChatMessage(
+                            sender = MessageSender.ASSISTANT,
+                            text = redirectMsg
                         )
-                    }
-                    if (speakResponse && _uiState.value.isAutoSpeakEnabled) {
-                        speakTextInternal(reply)
+                        _uiState.update { state ->
+                            state.copy(
+                                messages = state.messages + warnMessage,
+                                isLoading = false
+                            )
+                        }
+                    } else {
+                        val memoryItem = MemoryItem(
+                            id = "mem_${UUID.randomUUID().toString().take(8)}",
+                            sourceType = DataSourceType.MESSAGE,
+                            title = titleCandidate,
+                            content = memoryContent,
+                            timestamp = System.currentTimeMillis()
+                        )
+                        if (memoryIngestionPipeline != null) {
+                            memoryIngestionPipeline.ingestItems(
+                                items = listOf(memoryItem),
+                                sourceType = DataSourceType.MESSAGE,
+                                action = "CHAT_QUICK_SAVE"
+                            )
+                        } else {
+                            memoryRepository.insert(memoryItem)
+                        }
+
+                        val targetLabel = if (evaluation.action == PrivacyAction.STORE_PRIVATE_VAULT) {
+                            "Private Memory Vault"
+                        } else {
+                            "Temporary General Memory"
+                        }
+                        val reply = "Memory saved to encrypted $targetLabel:\n\n\"${memoryItem.content}\""
+                        val assistantMessage = ChatMessage(
+                            sender = MessageSender.ASSISTANT,
+                            text = reply,
+                            sources = listOf(memoryItem.toSourceReference())
+                        )
+                        _uiState.update { state ->
+                            state.copy(
+                                messages = state.messages + assistantMessage,
+                                isLoading = false
+                            )
+                        }
+                        if (speakResponse && _uiState.value.isAutoSpeakEnabled) {
+                            speakTextInternal(reply)
+                        }
                     }
                 } else {
                     val result = assistantEngine.processQuery(rawQuery)
@@ -233,13 +277,15 @@ class ChatViewModel(
                             ChatMessage(
                                 sender = MessageSender.ASSISTANT,
                                 text = summary,
-                                sources = fallbackItems.map { it.toSourceReference() }
+                                sources = fallbackItems.map { it.toSourceReference() },
+                                dataItems = fallbackItems
                             )
                         } else {
                             ChatMessage(
                                 sender = MessageSender.ASSISTANT,
                                 text = result.message,
                                 sources = result.sources,
+                                dataItems = result.data,
                                 isError = !result.isSuccess,
                                 isConfirmationRequired = result.requiresConfirmation
                             )
@@ -249,6 +295,7 @@ class ChatViewModel(
                             sender = MessageSender.ASSISTANT,
                             text = result.message,
                             sources = result.sources,
+                            dataItems = result.data,
                             isError = !result.isSuccess,
                             isConfirmationRequired = result.requiresConfirmation
                         )
@@ -427,23 +474,66 @@ class ChatViewModel(
         }
     }
 
-    fun saveDirectMemory(title: String, content: String, sourceType: DataSourceType = DataSourceType.MESSAGE) {
+    fun saveDirectMemory(
+        title: String,
+        content: String,
+        sourceType: DataSourceType = DataSourceType.MESSAGE,
+        approveForFutureCloud: Boolean = false
+    ) {
         if (title.isBlank() && content.isBlank()) return
 
         viewModelScope.launch {
             try {
+                val resolvedTitle = title.ifBlank { "Memory Note" }
+                val resolvedContent = content.ifBlank { title }
+                val evaluation = privacyShield.evaluate(
+                    text = resolvedContent,
+                    title = resolvedTitle,
+                    sourceType = sourceType,
+                    isApprovedForCloud = approveForFutureCloud
+                )
+                if (evaluation.action == PrivacyAction.DISCARD_SECRET) {
+                    val warnMessage = ChatMessage(
+                        sender = MessageSender.ASSISTANT,
+                        text = privacyShield.buildSecretRedirectionMessage(evaluation.reasons)
+                    )
+                    _uiState.update { state ->
+                        state.copy(messages = state.messages + warnMessage)
+                    }
+                    return@launch
+                }
+
                 val item = MemoryItem(
                     id = "mem_${UUID.randomUUID().toString().take(8)}",
                     sourceType = sourceType,
-                    title = title.ifBlank { "Memory Note" },
-                    content = content.ifBlank { title },
-                    timestamp = System.currentTimeMillis()
+                    title = resolvedTitle,
+                    content = resolvedContent,
+                    timestamp = System.currentTimeMillis(),
+                    metadata = buildMap {
+                        put("manual_entry", "true")
+                        if (approveForFutureCloud && evaluation.action == PrivacyAction.STORE_TEMPORARY_LOCAL) {
+                            put("approved_for_future_cloud", "true")
+                        }
+                    }
                 )
-                memoryRepository.insert(item)
+                if (memoryIngestionPipeline != null) {
+                    memoryIngestionPipeline.ingestItems(
+                        items = listOf(item),
+                        sourceType = sourceType,
+                        action = "CHAT_MANUAL_SAVE"
+                    )
+                } else {
+                    memoryRepository.insert(item)
+                }
 
+                val targetLabel = if (evaluation.action == PrivacyAction.STORE_PRIVATE_VAULT) {
+                    "Private Memory Vault"
+                } else {
+                    "Temporary General Memory"
+                }
                 val assistantMessage = ChatMessage(
                     sender = MessageSender.ASSISTANT,
-                    text = "Saved memory: \"${item.title}\"\n${item.content}",
+                    text = "Saved to $targetLabel: \"${item.title}\"\n${item.content}",
                     sources = listOf(item.toSourceReference())
                 )
                 _uiState.update { state ->

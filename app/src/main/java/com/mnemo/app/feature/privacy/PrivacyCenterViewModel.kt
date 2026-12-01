@@ -7,11 +7,17 @@ import androidx.lifecycle.viewModelScope
 import com.mnemo.app.feature.settings.AppPreferencesManager
 import com.mnemo.app.feature.voice.provider.CloudVoiceActivityRecord
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
+import com.mnemo.app.feature.voice.provider.VoiceMode
 import com.mnemo.app.ui.diagnostics.DiagnosticReport
 import com.mnemo.app.ui.diagnostics.DiagnosticStateEvaluator
 import com.mnemo.core.database.MnemoDatabase
+import com.mnemo.core.database.metrics.DatabaseStorageMetrics
+import com.mnemo.core.database.metrics.StorageMetricsSnapshot
 import com.mnemo.core.database.migration.DatabasePlaintextMigrator
+import com.mnemo.core.database.repository.RoomMemoryRepository
 import com.mnemo.core.model.DataSourceType
+import com.mnemo.core.model.cloud.CloudProviderStatus
+import com.mnemo.core.model.cloud.FutureCloudArchiveRepository
 import com.mnemo.core.model.repository.EmbeddingRepository
 import com.mnemo.core.model.repository.MemoryRepository
 import com.mnemo.core.model.security.AuditLogger
@@ -19,7 +25,9 @@ import com.mnemo.core.model.security.AuditRecord
 import com.mnemo.core.model.security.BiometricAuthManager
 import com.mnemo.core.model.security.KeyStoreProvider
 import com.mnemo.core.model.security.SecureEraser
+import com.mnemo.core.model.vault.PrivateVaultRepository
 import com.mnemo.core.security.MnemoBiometricManager
+import com.mnemo.core.security.VaultLockManager
 import com.mnemo.intelligence.semantic.LocalLlmCapabilityEvaluator
 import com.mnemo.intelligence.semantic.LocalLlmDeviceReport
 import kotlinx.coroutines.Dispatchers
@@ -33,14 +41,23 @@ import kotlinx.coroutines.withContext
 data class PrivacyDashboardUiState(
     val diagnosticReport: DiagnosticReport? = null,
     val llmDeviceReport: LocalLlmDeviceReport? = null,
+    val storageMetrics: StorageMetricsSnapshot? = null,
     val biometricStatus: String = "Checking...",
     val isBiometricLockEnabled: Boolean = false,
-    val dataRetentionDays: Int = 30,
+    val isVaultLocked: Boolean = true,
+    val vaultAutoLockTimeoutMs: Long = 300_000L,
+    val flagSecureEnabled: Boolean = true,
+    val dataRetentionDays: Int = 7,
+    val futureCloudSyncIntervalHours: Int = 24,
+    val futureCloudStatusText: String = CloudProviderStatus.DEFAULT_STATUS_MESSAGE,
+    val excludedNotificationPackages: Set<String> = emptySet(),
     val indexedCount: Int = 0,
+    val privateVaultCount: Int = 0,
     val embeddingCount: Int = 0,
     val auditRecords: List<AuditRecord> = emptyList(),
     val cloudVoiceRecords: List<CloudVoiceActivityRecord> = emptyList(),
     val hasCloudTtsConsent: Boolean = false,
+    val hasCloudSttConsent: Boolean = false,
     val hasConvAiConsent: Boolean = false,
     val userBanner: String? = null
 )
@@ -54,7 +71,10 @@ class PrivacyCenterViewModel(
     private val keyStoreProvider: KeyStoreProvider,
     private val secureEraser: SecureEraser,
     private val voiceConsentManager: VoiceConsentManager,
-    private val appPreferencesManager: AppPreferencesManager
+    private val appPreferencesManager: AppPreferencesManager,
+    private val privateVaultRepository: PrivateVaultRepository? = null,
+    private val vaultLockManager: VaultLockManager? = null,
+    private val futureCloudArchiveRepository: FutureCloudArchiveRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PrivacyDashboardUiState())
@@ -66,8 +86,19 @@ class PrivacyCenterViewModel(
                 _uiState.update {
                     it.copy(
                         isBiometricLockEnabled = prefs.isBiometricLockEnabled,
-                        dataRetentionDays = prefs.dataRetentionDays
+                        dataRetentionDays = prefs.dataRetentionDays,
+                        futureCloudSyncIntervalHours = prefs.futureCloudSyncIntervalHours,
+                        vaultAutoLockTimeoutMs = prefs.vaultAutoLockTimeoutMs,
+                        flagSecureEnabled = prefs.flagSecureEnabled,
+                        excludedNotificationPackages = prefs.excludedNotificationPackages
                     )
+                }
+            }
+        }
+        vaultLockManager?.let { manager ->
+            viewModelScope.launch {
+                manager.state.collect { lockState ->
+                    _uiState.update { it.copy(isVaultLocked = lockState.isLocked) }
                 }
             }
         }
@@ -76,6 +107,7 @@ class PrivacyCenterViewModel(
                 _uiState.update {
                     it.copy(
                         hasCloudTtsConsent = voice.hasCloudTtsConsent,
+                        hasCloudSttConsent = voice.hasCloudSttConsent,
                         hasConvAiConsent = voice.hasConvAiConsent
                     )
                 }
@@ -103,17 +135,35 @@ class PrivacyCenterViewModel(
                 )
                 val llmReport = LocalLlmCapabilityEvaluator.evaluate(context)
                 val count = withContext(Dispatchers.IO) { memoryRepository.count() }
+                val vaultCount = withContext(Dispatchers.IO) { privateVaultRepository?.count() ?: 0 }
                 val embCount = withContext(Dispatchers.IO) { embeddingRepository.count() }
+                val approvedCloudCount = withContext(Dispatchers.IO) {
+                    (memoryRepository as? RoomMemoryRepository)?.countCloudApproved() ?: 0
+                }
+                val storageSnapshot = withContext(Dispatchers.IO) {
+                    DatabaseStorageMetrics.collectDiskBytes(
+                        context = context,
+                        generalMemoryCount = count,
+                        privateVaultCount = vaultCount,
+                        embeddingRowCount = embCount,
+                        cloudEligibleApprovedCount = approvedCloudCount
+                    )
+                }
                 val logs = withContext(Dispatchers.IO) { auditLogger.getRecentAuditRecords(limit = 40) }
                 val bioStatus = biometricAuthManager.getAvailabilityStatus()
+                val cloudStatus = futureCloudArchiveRepository?.getProviderStatus()?.displayStatus
+                    ?: CloudProviderStatus.DEFAULT_STATUS_MESSAGE
 
                 _uiState.update {
                     it.copy(
                         diagnosticReport = report,
                         llmDeviceReport = llmReport,
+                        storageMetrics = storageSnapshot,
                         biometricStatus = bioStatus,
                         indexedCount = count,
+                        privateVaultCount = vaultCount,
                         embeddingCount = embCount,
+                        futureCloudStatusText = cloudStatus,
                         auditRecords = logs
                     )
                 }
@@ -124,6 +174,7 @@ class PrivacyCenterViewModel(
     fun toggleBiometricLock(enabled: Boolean, activity: FragmentActivity?) {
         if (!enabled) {
             appPreferencesManager.setBiometricLockEnabled(false)
+            vaultLockManager?.unlock()
             _uiState.update { it.copy(userBanner = "Biometric vault lock disabled") }
             return
         }
@@ -132,14 +183,15 @@ class PrivacyCenterViewModel(
                 biometricAuthManager.authenticateWithActivity(
                     activity = activity,
                     title = "Enable Vault Lock",
-                    subtitle = "Confirm identity to lock Mnemo with biometrics"
+                    subtitle = "Confirm identity to lock Mnemo Private Vault with biometrics"
                 )
             } else {
                 biometricAuthManager.authenticate("Enable Vault Lock", "Verify identity")
             }
             if (verified) {
                 appPreferencesManager.setBiometricLockEnabled(true)
-                _uiState.update { it.copy(userBanner = "Biometric vault lock enabled") }
+                vaultLockManager?.lock()
+                _uiState.update { it.copy(userBanner = "Biometric Private Vault lock enabled") }
             } else {
                 _uiState.update { it.copy(userBanner = "Biometric verification cancelled or unavailable") }
             }
@@ -148,31 +200,64 @@ class PrivacyCenterViewModel(
 
     fun setRetentionDays(days: Int) {
         appPreferencesManager.setDataRetentionDays(days)
+        _uiState.update { it.copy(userBanner = "Temporary memory retention set to $days days") }
+    }
+
+    fun setFutureCloudSyncIntervalHours(hours: Int) {
+        appPreferencesManager.setFutureCloudSyncIntervalHours(hours)
+        _uiState.update { it.copy(userBanner = "Future cloud sync interval saved ($hours h, disabled locally)") }
+    }
+
+    fun setVaultAutoLockTimeout(timeoutMs: Long) {
+        appPreferencesManager.setVaultAutoLockTimeoutMs(timeoutMs)
+        vaultLockManager?.setAutoLockTimeout(timeoutMs)
+        _uiState.update { it.copy(userBanner = "Private Vault auto-lock timeout updated") }
+    }
+
+    fun lockVaultNow() {
+        vaultLockManager?.lock()
+        _uiState.update { it.copy(isVaultLocked = true, userBanner = "Private Memory Vault locked") }
+    }
+
+    fun toggleFlagSecure(enabled: Boolean) {
+        appPreferencesManager.setFlagSecureEnabled(enabled)
         _uiState.update {
-            it.copy(
-                userBanner = if (days <= 0) "Retention set to Keep Forever" else "Retention set to $days days"
-            )
+            it.copy(userBanner = if (enabled) "Screen capture shield (FLAG_SECURE) enabled" else "Screen capture shield disabled")
+        }
+    }
+
+    fun toggleExcludedPackage(pkg: String, excluded: Boolean) {
+        appPreferencesManager.toggleExcludedNotificationPackage(pkg, excluded)
+        _uiState.update { it.copy(userBanner = if (excluded) "Excluded $pkg from indexing" else "Re-enabled $pkg") }
+    }
+
+    fun clearCacheNow() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                context.cacheDir?.listFiles()?.forEach { file -> file.deleteRecursively() }
+            }
+            refreshPrivacyMetrics()
+            _uiState.update { it.copy(userBanner = "Temporary cache cleared safely") }
         }
     }
 
     fun pruneExpiredMemoriesNow() {
         val days = _uiState.value.dataRetentionDays
-        if (days <= 0) {
-            _uiState.update { it.copy(userBanner = "Retention is Keep Forever; nothing pruned") }
-            return
-        }
         viewModelScope.launch {
             val cutoff = System.currentTimeMillis() - days.toLong() * 24L * 60L * 60L * 1000L
             val removed = withContext(Dispatchers.IO) { memoryRepository.deleteOlderThan(cutoff) }
             auditLogger.logAccess(DataSourceType.FILE, "RETENTION_PRUNE", "Pruned $removed items older than $days days")
             refreshPrivacyMetrics()
-            _uiState.update { it.copy(userBanner = "Pruned $removed memory item(s) older than $days days") }
+            _uiState.update { it.copy(userBanner = "Pruned $removed temporary item(s) older than $days days") }
         }
     }
 
     fun deleteSourceData(sourceType: DataSourceType) {
         viewModelScope.launch {
-            val removed = withContext(Dispatchers.IO) { memoryRepository.deleteBySource(sourceType) }
+            val removed = withContext(Dispatchers.IO) {
+                memoryRepository.deleteBySource(sourceType) +
+                    (privateVaultRepository?.deleteBySource(sourceType) ?: 0)
+            }
             auditLogger.logAccess(sourceType, "DELETE_SOURCE", "Removed $removed items for ${sourceType.name}")
             refreshPrivacyMetrics()
             _uiState.update { it.copy(userBanner = "Removed $removed item(s) from ${sourceType.name}") }
@@ -181,8 +266,9 @@ class PrivacyCenterViewModel(
 
     fun revokeCloudVoiceConsent() {
         voiceConsentManager.setCloudTtsConsent(false)
+        voiceConsentManager.setCloudSttConsent(false)
         voiceConsentManager.setConvAiConsent(false)
-        voiceConsentManager.setVoiceMode(com.mnemo.app.feature.voice.provider.VoiceMode.PRIVATE_OFFLINE)
+        voiceConsentManager.setVoiceMode(VoiceMode.PRIVATE_OFFLINE)
         voiceConsentManager.clearCloudActivityLog()
         _uiState.update { it.copy(userBanner = "Cloud voice consent revoked and switched to Private Offline") }
     }
@@ -192,8 +278,9 @@ class PrivacyCenterViewModel(
             val success = withContext(Dispatchers.IO) { secureEraser.secureWipeAll() }
             if (success) {
                 appPreferencesManager.resetPreferencesOnWipe()
+                vaultLockManager?.lock()
                 refreshPrivacyMetrics()
-                _uiState.update { it.copy(userBanner = "All encrypted memory, embeddings, and keys erased") }
+                _uiState.update { it.copy(userBanner = "All encrypted general + vault memory, embeddings, and keys erased") }
             } else {
                 _uiState.update { it.copy(userBanner = "Wipe already in progress or blocked") }
             }
