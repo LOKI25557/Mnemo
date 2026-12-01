@@ -120,7 +120,10 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
                         Surface(
                             shape = CircleShape,
                             color = ObsidianSurfaceElevated,
@@ -133,12 +136,14 @@ fun HomeScreen(
                                 ObsidianFacetLogo(size = 24.dp)
                             }
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = "Loki Assistant",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
@@ -151,7 +156,9 @@ fun HomeScreen(
                                 Text(
                                     text = "$greeting · $modeLabel",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -178,11 +185,6 @@ fun HomeScreen(
                             icon = Icons.Default.Shield,
                             contentDescription = "Privacy & Encryption",
                             onClick = onNavigateToPrivacy
-                        )
-                        ObsidianCircleIconButton(
-                            icon = Icons.Default.GridView,
-                            contentDescription = "Settings & Data Sources",
-                            onClick = onNavigateToSettings
                         )
                     }
                 }
