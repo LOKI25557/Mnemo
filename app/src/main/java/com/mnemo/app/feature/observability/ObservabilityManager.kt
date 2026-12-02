@@ -330,6 +330,16 @@ class ObservabilityManager(
         }
     }
 
+    fun setCloudObservabilityEnabled(enabled: Boolean) {
+        preferencesManager.setCloudObservabilityEnabled(enabled)
+        if (enabled && transport.isSupported()) {
+            flushPendingAsync()
+        } else {
+            lastFlushMessage = "Cloud observability OFF — telemetry stays strictly local"
+            refreshAsync(verifyCloud = false)
+        }
+    }
+
     fun triggerCloudSyncNowAsync() {
         val runner = onSyncNowProvider ?: return
         if (isSyncingCloudNow) return
@@ -475,6 +485,15 @@ class ObservabilityManager(
                     lastFlushMessage = "Queue empty — all telemetry synced"
                 }
                 lastOutcome.accepted -> {
+                    runCatching {
+                        transport.sendHeartbeat(
+                            workerBaseUrl = url,
+                            deviceId = ANON_AGG_DEVICE_ID,
+                            sessionId = ANON_AGG_SESSION_ID,
+                            appFlavor = if (BuildConfig.IS_HYBRID_FLAVOR) "hybrid" else "offline",
+                            networkStatus = "AGGREGATE"
+                        )
+                    }
                     lastFlushSucceeded = true
                     lastFlushMessage = "Flushed $totalUploaded telemetry event(s) to D1"
                 }

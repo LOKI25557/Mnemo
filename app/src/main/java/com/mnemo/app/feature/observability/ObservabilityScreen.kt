@@ -46,6 +46,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -191,6 +193,42 @@ fun ObservabilityScreen(
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             )
+                        }
+                    }
+
+                    // Cloud Telemetry Opt-In Switch (push queued zero-PII events to Cloudflare D1)
+                    if (snap.appFlavor == "hybrid") {
+                        ThemedCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text(
+                                        text = "Sync Telemetry to Cloud (Zero-PII)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (snap.cloudSummary.isCloudObservabilityEnabled) {
+                                            "Enabled · Anonymous aggregate latencies & counts sync to Cloudflare D1"
+                                        } else {
+                                            "Off by default (${snap.pendingUploadCount} queued locally). Toggle ON to push to cloud dashboard."
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = snap.cloudSummary.isCloudObservabilityEnabled,
+                                    onCheckedChange = { observabilityManager.setCloudObservabilityEnabled(it) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = Emerald500
+                                    )
+                                )
+                            }
                         }
                     }
 

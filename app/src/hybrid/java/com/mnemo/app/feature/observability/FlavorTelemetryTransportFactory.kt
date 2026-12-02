@@ -210,8 +210,10 @@ class HybridCloudflareTelemetryTransport : TelemetryUploadTransport {
             "CLOUD_AUTHENTICATION",
             "CLOUD_UPLOAD",
             "CLOUD_DOWNLOAD",
+            "CLOUD_ARCHIVE_DELETE",
             "CLOUD_SYNC",
             "SYNC_RETRY",
+            "MEMORY_UPDATE",
             "GMAIL_SYNC",
             "ASSISTANT_RESPONSE",
             "ELEVENLABS_TTS"

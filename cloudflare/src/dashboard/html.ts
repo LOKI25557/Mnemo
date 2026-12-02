@@ -210,8 +210,9 @@ export function renderObservabilityDashboardHtml(): string {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
+  let hasLoadedOnce = false;
   async function refresh() {
-    setConn("reconnecting");
+    if (!hasLoadedOnce) setConn("reconnecting");
     try {
       const [mRes, tRes, lRes] = await Promise.all([
         fetch("/api/observability/metrics?window=" + encodeURIComponent(activeWindow), { headers: reqHeaders }),
@@ -223,6 +224,7 @@ export function renderObservabilityDashboardHtml(): string {
       const m = await mRes.json();
       const t = await tRes.json();
       const l = await lRes.json();
+      hasLoadedOnce = true;
       setConn("live");
 
       document.getElementById("metaSub").textContent =
