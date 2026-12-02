@@ -75,6 +75,7 @@ class AndroidContactsConnector(
         if (allContacts.isEmpty()) {
             return emptyList()
         }
+        populateNicknamesForContacts(allContacts)
 
         val scoredContacts = allContacts.mapNotNull { contact ->
             var score = calculateMatchScore(trimmedQuery, contact)
@@ -84,14 +85,14 @@ class AndroidContactsConnector(
             ) {
                 score = maxOf(score, 0.99f)
             }
-            if (score > 0.45f) {
+            if (score > 0.36f) {
                 ScoredContact(contact, score)
             } else {
                 null
             }
         }.sortedWith(compareByDescending<ScoredContact> { it.score }.thenBy { it.contact.name })
 
-        val topScored = scoredContacts.take(10)
+        val topScored = scoredContacts.take(15)
         val topContacts = topScored.map { it.contact }
         populateEmailsForContacts(topContacts)
         return topScored.map { scored -> scored.contact.toMemoryItem(scored.score) }
@@ -102,9 +103,12 @@ class AndroidContactsConnector(
         return searchContacts(id).firstOrNull { it.id == "contact_$id" || it.id == id }
     }
 
+    override suspend fun listAllContacts(limit: Int): List<MemoryItem> = getContacts(limit)
+
     suspend fun getContacts(limit: Int = 100): List<MemoryItem> {
         if (!hasPermission()) return emptyList()
         val contacts = loadAllContacts().take(limit)
+        populateNicknamesForContacts(contacts)
         populateEmailsForContacts(contacts)
         return contacts.map { it.toMemoryItem() }
     }
@@ -212,7 +216,48 @@ class AndroidContactsConnector(
     }
 
     private fun calculateMatchScore(query: String, contact: ContactBuilder): Float {
-        return ContactNameMatcher.score(query, contact.name, contact.phoneNumbers)
+        var best = ContactNameMatcher.score(query, contact.name, contact.phoneNumbers)
+        for (nick in contact.nicknames) {
+            val nickScore = ContactNameMatcher.score(query, nick, contact.phoneNumbers)
+            if (nickScore > best) best = nickScore
+        }
+        return best
+    }
+
+    private fun populateNicknamesForContacts(contacts: List<ContactBuilder>) {
+        if (contacts.isEmpty()) return
+        val byId = contacts.associateBy { it.id }
+        val projection = arrayOf(
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Nickname.NAME
+        )
+        val selection = "${ContactsContract.Data.MIMETYPE} = ?"
+        val selectionArgs = arrayOf(ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE)
+        try {
+            val cursor = context.contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                null
+            )
+            cursor?.use {
+                val idIdx = it.getColumnIndex(ContactsContract.Data.CONTACT_ID)
+                val nickIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Nickname.NAME)
+                while (it.moveToNext()) {
+                    val cid = if (idIdx >= 0) it.getString(idIdx) ?: "" else ""
+                    val nick = if (nickIdx >= 0) it.getString(nickIdx)?.trim() ?: "" else ""
+                    if (cid.isNotBlank() && nick.isNotBlank()) {
+                        val builder = byId[cid]
+                        if (builder != null && !builder.nicknames.contains(nick)) {
+                            builder.nicknames.add(nick)
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Nickname lookup is best-effort
+        }
     }
 
     private fun computeLevenshteinDistance(s1: String, s2: String): Int {
@@ -254,7 +299,8 @@ class AndroidContactsConnector(
         val name: String,
         val phoneNumbers: MutableList<String> = mutableListOf(),
         val rawNumbers: MutableList<String> = mutableListOf(),
-        val emails: MutableList<String> = mutableListOf()
+        val emails: MutableList<String> = mutableListOf(),
+        val nicknames: MutableList<String> = mutableListOf()
     ) {
         fun toMemoryItem(matchScore: Float? = null): MemoryItem {
             val contentDetails = buildString {
@@ -291,6 +337,9 @@ class AndroidContactsConnector(
                     }
                     if (emails.isNotEmpty()) {
                         put("primaryEmail", emails.first())
+                    }
+                    if (nicknames.isNotEmpty()) {
+                        put("nicknames", nicknames.joinToString("|"))
                     }
                     if (matchScore != null) {
                         put("matchScore", String.format(Locale.US, "%.3f", matchScore))

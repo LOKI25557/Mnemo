@@ -112,6 +112,9 @@ fun AddMemoryDialog(
                                 text = { Text(type.name) },
                                 onClick = {
                                     selectedSourceType = type
+                                    if (type != DataSourceType.FILE) {
+                                        approveForFutureCloud = false
+                                    }
                                     dropdownExpanded = false
                                 }
                             )
@@ -119,26 +122,34 @@ fun AddMemoryDialog(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = "Approve for Future Cloud Sync",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Not configured — coming in a future update. Confidential notes stay Vault-only.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (selectedSourceType == DataSourceType.FILE) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Allow Encrypted Cloud Archive",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Only non-sensitive files eligible after 7+ day local retention.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = approveForFutureCloud,
+                            onCheckedChange = { approveForFutureCloud = it }
                         )
                     }
-                    Switch(
-                        checked = approveForFutureCloud,
-                        onCheckedChange = { approveForFutureCloud = it }
+                } else {
+                    Text(
+                        text = "Local Only: ${selectedSourceType.name} records stay strictly on-device and never push to cloud.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

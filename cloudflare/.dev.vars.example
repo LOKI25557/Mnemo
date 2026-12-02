@@ -1,0 +1,10 @@
+# Local Wrangler secrets template (copy to .dev.vars for local `wrangler dev`).
+# NEVER commit `.dev.vars` or put secrets in `wrangler.jsonc`.
+# In production, set these via `npx wrangler secret put <KEY>`.
+
+SESSION_SECRET=replace-with-at-least-32-bytes-random-hex-secret
+OWNER_ID_SALT=replace-with-at-least-32-bytes-random-salt
+GOOGLE_WEB_CLIENT_ID=replace-with-your-web-oauth-client-id.apps.googleusercontent.com
+# Optional shared secrets to gate telemetry ingest and /dashboard access
+TELEMETRY_INGEST_KEY=
+OBSERVABILITY_DASHBOARD_TOKEN=

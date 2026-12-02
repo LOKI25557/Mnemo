@@ -67,9 +67,10 @@ class GmailOAuthManager(
         pendingCodeVerifier = verifier
         pendingStateToken = state
 
+        val redirectUri = getRedirectUri()
         val authUri = Uri.parse(AUTH_ENDPOINT).buildUpon()
             .appendQueryParameter("client_id", clientId)
-            .appendQueryParameter("redirect_uri", REDIRECT_URI)
+            .appendQueryParameter("redirect_uri", redirectUri)
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("scope", SCOPES)
             .appendQueryParameter("code_challenge", challenge)
@@ -120,7 +121,7 @@ class GmailOAuthManager(
                     "code" to code,
                     "code_verifier" to verifier,
                     "grant_type" to "authorization_code",
-                    "redirect_uri" to REDIRECT_URI
+                    "redirect_uri" to getRedirectUri()
                 )
             )
             val json = postForm(TOKEN_ENDPOINT, formBody)
@@ -151,11 +152,26 @@ class GmailOAuthManager(
         }
     }
 
-    suspend fun getValidAccessToken(): String? = withContext(Dispatchers.IO) {
+    suspend fun savePlayServicesAccessToken(accessToken: String): Boolean = withContext(Dispatchers.IO) {
+        val cleanToken = accessToken.trim()
+        if (cleanToken.isBlank()) return@withContext false
+        val email = fetchUserEmail(cleanToken)
+        saveTokenBundle(
+            TokenBundle(
+                accessToken = cleanToken,
+                refreshToken = "",
+                expiresAtMs = System.currentTimeMillis() + 50L * 60_000L,
+                connectedEmail = email
+            )
+        )
+        pendingCodeVerifier = null
+        pendingStateToken = null
+        refreshStatusState()
+        true
+    }
+
+    suspend fun forceRefreshAccessToken(): String? = withContext(Dispatchers.IO) {
         val bundle = loadTokenBundle() ?: return@withContext null
-        if (bundle.accessToken.isNotBlank() && System.currentTimeMillis() < bundle.expiresAtMs) {
-            return@withContext bundle.accessToken
-        }
         val refresh = bundle.refreshToken
         val clientId = getClientId()
         if (refresh.isBlank() || clientId.isBlank()) {
@@ -194,6 +210,14 @@ class GmailOAuthManager(
             )
             null
         }
+    }
+
+    suspend fun getValidAccessToken(): String? = withContext(Dispatchers.IO) {
+        val bundle = loadTokenBundle() ?: return@withContext null
+        if (bundle.accessToken.isNotBlank() && System.currentTimeMillis() < bundle.expiresAtMs) {
+            return@withContext bundle.accessToken
+        }
+        forceRefreshAccessToken()
     }
 
     fun disconnect(): Boolean {
@@ -300,20 +324,47 @@ class GmailOAuthManager(
     }
 
     private fun postForm(endpoint: String, formBody: String): JSONObject {
-        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            connectTimeout = 10_000
-            readTimeout = 12_000
+        val tWall = System.currentTimeMillis()
+        val tNanos = System.nanoTime()
+        var statusCode: Int? = null
+        var ok = false
+        var errCat = "NONE"
+        try {
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                connectTimeout = 10_000
+                readTimeout = 12_000
+            }
+            conn.outputStream.use { it.write(formBody.toByteArray(Charsets.UTF_8)) }
+            statusCode = conn.responseCode
+            val stream = if (statusCode in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.readText().orEmpty()
+            if (statusCode !in 200..299) {
+                errCat = "HTTP_$statusCode"
+                val errObj = runCatching { JSONObject(text) }.getOrNull()
+                val detail = errObj?.optString("error_description")?.takeIf { it.isNotBlank() }
+                    ?: errObj?.optString("error")?.takeIf { it.isNotBlank() }
+                    ?: "HTTP $statusCode"
+                throw IllegalStateException(detail)
+            }
+            ok = true
+            return JSONObject(text)
+        } catch (e: Exception) {
+            if (errCat == "NONE") errCat = e.javaClass.simpleName
+            throw e
+        } finally {
+            com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+                operationName = "GMAIL_AUTH",
+                eventType = com.mnemo.core.model.telemetry.TelemetryEventType.HTTP_REQUEST,
+                startedAtWallMs = tWall,
+                startedNanos = tNanos,
+                success = ok,
+                httpStatus = statusCode,
+                errorCategory = errCat
+            )
         }
-        conn.outputStream.use { it.write(formBody.toByteArray(Charsets.UTF_8)) }
-        val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-        val text = stream.bufferedReader().readText()
-        if (conn.responseCode !in 200..299) {
-            throw IllegalStateException("HTTP ${conn.responseCode}")
-        }
-        return JSONObject(text)
     }
 
     private fun buildFormBody(params: Map<String, String>): String =
@@ -339,10 +390,11 @@ class GmailOAuthManager(
         val connectedEmail: String?
     )
 
+    fun getRedirectUri(): String = "${BuildConfig.APPLICATION_ID}:/oauth2redirect"
+
     companion object {
         private const val AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
         private const val TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
-        private const val REDIRECT_URI = "com.mnemo.app:/oauth2redirect"
         private const val SCOPES = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/userinfo.email"
         private const val PREFS_NAME = "mnemo_gmail_oauth_meta"
         private const val KEY_CLIENT_ID = "gmail_oauth_client_id"

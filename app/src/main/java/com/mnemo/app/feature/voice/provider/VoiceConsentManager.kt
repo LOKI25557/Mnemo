@@ -71,27 +71,8 @@ class VoiceConsentManager(
     private fun loadInitialState(): VoicePreferencesState {
         val p = prefs ?: return VoicePreferencesState()
         val isHybrid = BuildConfig.IS_HYBRID_FLAVOR
-        val defaultMode = if (isHybrid) VoiceMode.ENHANCED_ELEVENLABS else VoiceMode.PRIVATE_OFFLINE
-        val hasBuiltInElevenLabs = isHybrid && (
-            BuildConfig.ELEVENLABS_API_KEY.isNotBlank() ||
-                BuildConfig.ELEVENLABS_PROXY_URL.isNotBlank()
-            )
-        val shouldApplyHybridUpgrade = hasBuiltInElevenLabs &&
-            !p.getBoolean(KEY_HYBRID_AUTO_MIGRATED_V2, false)
-
-        if (shouldApplyHybridUpgrade) {
-            p.edit()
-                .putString(KEY_VOICE_MODE, VoiceMode.ENHANCED_ELEVENLABS.name)
-                .putBoolean(KEY_CLOUD_TTS_CONSENT, true)
-                .putBoolean(KEY_CLOUD_STT_CONSENT, true)
-                .putBoolean(KEY_CONV_AI_CONSENT, true)
-                .putBoolean(KEY_AUTO_FALLBACK, true)
-                .putBoolean(KEY_AUTO_SPEAK, true)
-                .putBoolean(KEY_USE_PRIVATE_TOKEN, false)
-                .putBoolean(KEY_HYBRID_AUTO_MIGRATED_V2, true)
-                .apply()
-        }
-
+        // Offline voice is ALWAYS the default privacy-preserving path; ElevenLabs requires explicit opt-in.
+        val defaultMode = VoiceMode.PRIVATE_OFFLINE
         val modeName = p.getString(KEY_VOICE_MODE, defaultMode.name)
         val mode = if (!isHybrid) {
             VoiceMode.PRIVATE_OFFLINE
@@ -127,9 +108,9 @@ class VoiceConsentManager(
 
         return VoicePreferencesState(
             voiceMode = mode,
-            hasCloudTtsConsent = isHybrid && p.getBoolean(KEY_CLOUD_TTS_CONSENT, true),
-            hasCloudSttConsent = isHybrid && p.getBoolean(KEY_CLOUD_STT_CONSENT, true),
-            hasConvAiConsent = isHybrid && p.getBoolean(KEY_CONV_AI_CONSENT, true),
+            hasCloudTtsConsent = isHybrid && p.getBoolean(KEY_CLOUD_TTS_CONSENT, false),
+            hasCloudSttConsent = isHybrid && p.getBoolean(KEY_CLOUD_STT_CONSENT, false),
+            hasConvAiConsent = isHybrid && p.getBoolean(KEY_CONV_AI_CONSENT, false),
             allowSensitiveCloudSpeech = p.getBoolean(KEY_ALLOW_SENSITIVE, false),
             autoFallbackToOffline = p.getBoolean(KEY_AUTO_FALLBACK, true),
             autoSpeakResponses = p.getBoolean(KEY_AUTO_SPEAK, true),
@@ -297,7 +278,7 @@ class VoiceConsentManager(
         private const val KEY_PROXY_BASE_URL = "proxy_base_url"
         private const val KEY_PROXY_TOKEN = "proxy_bearer_token"
         private const val KEY_DIRECT_API_KEY = "direct_api_key"
-        private const val KEY_HYBRID_AUTO_MIGRATED_V2 = "hybrid_auto_migrated_v2"
+        private const val KEY_HYBRID_AUTO_MIGRATED_V4 = "hybrid_auto_migrated_v4"
 
         private fun createEncryptedPrefs(context: Context): SharedPreferences? {
             return try {

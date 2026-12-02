@@ -35,9 +35,21 @@ interface KeyStoreProvider {
     fun encryptWithAlias(alias: String, plainText: ByteArray): ByteArray = encrypt(plainText)
 
     /**
+     * Encrypts plaintext bytes using authenticated AES-GCM cipher with Additional Authenticated Data (AAD).
+     */
+    fun encryptWithAliasAad(alias: String, plainText: ByteArray, aad: ByteArray): ByteArray =
+        encryptWithAlias(alias, plainText)
+
+    /**
      * Decrypts ciphertext bytes using authenticated AES-GCM cipher under a specific [alias].
      */
     fun decryptWithAlias(alias: String, cipherText: ByteArray): ByteArray = decrypt(cipherText)
+
+    /**
+     * Decrypts ciphertext bytes using authenticated AES-GCM cipher verifying [aad].
+     */
+    fun decryptWithAliasAad(alias: String, cipherText: ByteArray, aad: ByteArray): ByteArray =
+        decryptWithAlias(alias, cipherText)
 
     /**
      * Permanently revokes and deletes the master key entry from Android Keystore.
@@ -64,6 +76,16 @@ interface KeyStoreProvider {
          * Dedicated hardware-backed key alias strictly reserved for Google OAuth token encryption.
          */
         const val GMAIL_OAUTH_KEY_ALIAS = "mnemo_gmail_oauth_master_key"
+
+        /**
+         * Dedicated hardware-backed key alias for client-side E2EE before Cloudflare Workers + D1 archival.
+         */
+        const val CLOUD_ARCHIVE_KEY_ALIAS = "mnemo_cloud_archive_master_key"
+
+        /**
+         * Dedicated hardware-backed key alias for Cloudflare Worker session / Google identity tokens.
+         */
+        const val CLOUD_SESSION_KEY_ALIAS = "mnemo_cloud_session_master_key"
 
         /**
          * Legacy key aliases recognized for backward compatibility and sanitization during secure wipe.

@@ -16,6 +16,7 @@ data class FlavorVoiceDependencies(
     val networkMonitor: NetworkAvailabilityMonitor,
     val cloudSpeaker: SpeechSpeaker?,
     val cloudRecognizer: SpeechRecognizer? = null,
+    val platformRecognizer: SpeechRecognizer? = null,
     val conversationalAgentBridge: ConversationalAgentBridge
 )
 

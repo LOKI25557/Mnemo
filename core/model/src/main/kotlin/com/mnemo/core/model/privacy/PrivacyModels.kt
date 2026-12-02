@@ -70,6 +70,25 @@ enum class PrivacyAction {
     STORE_TEMPORARY_LOCAL
 }
 
+enum class PrivacyTier {
+    CRITICAL,
+    CONFIDENTIAL,
+    PRIVATE,
+    SENSITIVE,
+    UNKNOWN,
+    NON_SENSITIVE;
+
+    companion object {
+        fun fromSensitivity(level: SensitivityLevel, hasPersonalSignals: Boolean = false): PrivacyTier = when (level) {
+            SensitivityLevel.CRITICAL -> CRITICAL
+            SensitivityLevel.CONFIDENTIAL -> CONFIDENTIAL
+            SensitivityLevel.GENERAL_PRIVATE -> if (hasPersonalSignals) SENSITIVE else PRIVATE
+            SensitivityLevel.UNKNOWN -> UNKNOWN
+            SensitivityLevel.CLOUD_ELIGIBLE -> NON_SENSITIVE
+        }
+    }
+}
+
 data class PrivacyEvaluationResult(
     val sensitivityLevel: SensitivityLevel,
     val action: PrivacyAction,
@@ -78,13 +97,25 @@ data class PrivacyEvaluationResult(
     val containsCriticalSecret: Boolean,
     val allowExternalAi: Boolean,
     val allowCloudArchive: Boolean,
-    val redactedPreview: String
+    val redactedPreview: String,
+    val classificationConfidence: Float = if (sensitivityLevel == SensitivityLevel.UNKNOWN) 0.0f else 0.95f,
+    val privacyPolicyVersion: Int = CURRENT_POLICY_VERSION
 ) {
+    val privacyTier: PrivacyTier
+        get() = PrivacyTier.fromSensitivity(
+            sensitivityLevel,
+            hasPersonalSignals = reasons.any { it.contains("phone", true) || it.contains("email", true) || it.contains("address", true) }
+        )
+
     val isPrivateOnly: Boolean
         get() = sensitivityLevel == SensitivityLevel.CRITICAL ||
             sensitivityLevel == SensitivityLevel.CONFIDENTIAL ||
             sensitivityLevel == SensitivityLevel.GENERAL_PRIVATE ||
             sensitivityLevel == SensitivityLevel.UNKNOWN
+
+    companion object {
+        const val CURRENT_POLICY_VERSION = 2
+    }
 }
 
 /**

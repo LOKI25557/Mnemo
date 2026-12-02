@@ -125,3 +125,15 @@ The System Diagnostics & Privacy Screen reflects live on-disk and hardware statu
   - `CRITICAL` secrets (OTPs, PINs, CVVs, passwords, tokens, recovery codes, temporary auth links) are discarded immediately via `PrivacyAction.DISCARD_SECRET`.
   - `CONFIDENTIAL` / `GENERAL_PRIVATE` records route strictly to `mnemo_private_vault.db` (`PrivacyAction.STORE_PRIVATE_VAULT`).
   - `VaultLockManager`, `FLAG_SECURE`, and `data_extraction_rules.xml` enforce inactivity auto-lock, screenshot blocking, and zero Android cloud/device backup leakage.
+
+---
+
+## 6. Cloudflare E2EE Archiving & Zero-PII Observability
+
+- **Cloudflare Workers + D1 Zero-Plaintext Boundary (`CloudArchivePolicy`, `MemoryEncryptionManager`)**:
+  - Pre-upload allowlist restricts remote archival strictly to explicitly user-approved non-confidential `FILE`/study records (`<= 256 KB` encrypted, zero photos/videos/audio) verified by `MnemoPrivacyShield`.
+  - Before upload in Hybrid builds, `MemoryEncryptionManager` encrypts each payload client-side with hardware-backed Android Keystore AES-256-GCM (`CLOUD_ARCHIVE_KEY_ALIAS`), random 12-byte IV (`nonce`), AAD binding (`mnemo-archive-v1|memoryId|ownerAccountKey`), and SHA-256 verification.
+  - Cloudflare Worker `mnemo-cloud-api` rejects plaintext keys (`title`, `content`, `email`, `decryptionKey`), enforces Google ID Token audience/issuer/signature verification (`CLOUD_SESSION_KEY_ALIAS`), derives opaque `acct_<hash>` owner IDs, stores encrypted payloads solely as D1 `BLOB`s (`encrypted_archives`), and isolates every D1 query by `(owner_id, memory_id)`.
+- **Operational Telemetry (`ObservabilityManager`)**:
+  - Records only anonymous `device_id`, `session_id`, `operation_name`, `duration_ms`, `http_status`, `error_category`, and `network_status`. Never collects transcripts, queries, OAuth tokens, passwords, or memory contents.
+  - `offline` APK flavor disables all Cloudflare upload & telemetry network transports at compile/runtime (`OfflineCloudArchiveBridge`, `OfflineNoOpTelemetryTransport`).

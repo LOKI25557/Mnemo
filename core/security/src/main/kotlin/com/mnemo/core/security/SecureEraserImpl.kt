@@ -89,7 +89,9 @@ class SecureEraserImpl(
                 File(context.filesDir, "security/mnemo_private_vault_passphrase.bin"),
                 File(context.filesDir, "security/mnemo_private_vault_passphrase.bin.tmp"),
                 File(context.filesDir, "security/mnemo_gmail_oauth.bin"),
-                File(context.filesDir, "security/mnemo_gmail_oauth.bin.tmp")
+                File(context.filesDir, "security/mnemo_gmail_oauth.bin.tmp"),
+                File(context.filesDir, "security/mnemo_cloud_session.bin"),
+                File(context.filesDir, "security/mnemo_cloud_session.bin.tmp")
             )
 
             var allFilesCleaned = true
@@ -105,12 +107,16 @@ class SecureEraserImpl(
             // Step 5: Revoke master keys in Android Keystore (Cryptographic Erasure)
             val keystoreKeyDeleted = (keyStoreProvider?.deleteKey(KeyStoreProvider.DEFAULT_KEY_ALIAS) ?: true) &&
                 (keyStoreProvider?.deleteKey(KeyStoreProvider.PRIVATE_VAULT_KEY_ALIAS) ?: true) &&
-                (keyStoreProvider?.deleteKey(KeyStoreProvider.GMAIL_OAUTH_KEY_ALIAS) ?: true)
+                (keyStoreProvider?.deleteKey(KeyStoreProvider.GMAIL_OAUTH_KEY_ALIAS) ?: true) &&
+                (keyStoreProvider?.deleteKey(KeyStoreProvider.CLOUD_ARCHIVE_KEY_ALIAS) ?: true) &&
+                (keyStoreProvider?.deleteKey(KeyStoreProvider.CLOUD_SESSION_KEY_ALIAS) ?: true)
             val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val aliasesToRevoke = listOf(
                 KeyStoreProvider.DEFAULT_KEY_ALIAS,
                 KeyStoreProvider.PRIVATE_VAULT_KEY_ALIAS,
                 KeyStoreProvider.GMAIL_OAUTH_KEY_ALIAS,
+                KeyStoreProvider.CLOUD_ARCHIVE_KEY_ALIAS,
+                KeyStoreProvider.CLOUD_SESSION_KEY_ALIAS,
                 "mnemo_master_database_key",
                 "mnemo_db_master_key"
             )

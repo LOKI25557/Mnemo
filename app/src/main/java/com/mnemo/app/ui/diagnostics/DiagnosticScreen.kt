@@ -48,8 +48,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mnemo.app.BuildConfig
+import com.mnemo.app.ui.components.MnemoOfflineGrey
+import com.mnemo.app.ui.components.MnemoOnlineGreen
 import com.mnemo.app.ui.theme.Amber500
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.Rose500
@@ -86,7 +89,9 @@ fun DiagnosticScreen(
     onNavigateBack: () -> Unit,
     onNavigateToPrivacyCenter: () -> Unit = {},
     voiceModeLabel: String = "",
-    hasElevenLabsCredentials: Boolean = false
+    hasElevenLabsCredentials: Boolean = false,
+    isOnlineSwitchActive: Boolean = false,
+    isNetworkConnected: Boolean = false
 ) {
     val context = LocalContext.current
     var snapshot by remember { mutableStateOf<LiveSystemDiagnosticsSnapshot?>(null) }
@@ -201,17 +206,18 @@ fun DiagnosticScreen(
             }
 
             item {
-                val isHybrid = BuildConfig.IS_HYBRID_FLAVOR
+                val isOnlineActive = BuildConfig.IS_HYBRID_FLAVOR && isOnlineSwitchActive
                 DiagnosticCard(
-                    title = "Build Variant & Network Boundary",
-                    status = if (isHybrid) "HYBRID FLAVOR" else "STRICT OFFLINE",
-                    description = if (isHybrid) {
-                        "Hybrid variant enables ElevenLabs voice & optional Gmail under explicit user consent. Private Vault records are strictly isolated on-device."
-                    } else {
-                        "No android.permission.INTERNET exists in the offline manifest. Android OS blocks all network sockets."
+                    title = "Network & Assistant Mode",
+                    status = if (isOnlineActive) "ONLINE" else "OFFLINE",
+                    description = when {
+                        !BuildConfig.IS_HYBRID_FLAVOR -> "Strictly offline APK build — zero internet permissions."
+                        isOnlineActive -> "Internet connected and Online Mode active. ElevenLabs Live Agent and local encrypted fallback are ready."
+                        isNetworkConnected -> "Switched manually to Offline Mode. All voice and retrieval remain strictly on-device."
+                        else -> "No active internet detected — running automatically in Offline Mode."
                     },
                     icon = Icons.Default.WifiOff,
-                    accentColor = if (isHybrid) MaterialTheme.colorScheme.primary else Emerald500
+                    accentColor = if (isOnlineActive) MnemoOnlineGreen else MnemoOfflineGrey
                 )
             }
 
@@ -282,26 +288,6 @@ fun DiagnosticScreen(
                         )
                     }
                 }
-
-                item {
-                    DiagnosticCard(
-                        title = "Runtime Ciphertext Audit",
-                        status = data.generalDbReport.runtimeVerificationStatus.badge,
-                        description = "File header check passes as ${data.generalDbReport.databaseStatus.badge}. Run connected instrumentation SqlCipherEncryptionTest to verify full hardware key unlock.",
-                        icon = Icons.Default.Security,
-                        accentColor = data.generalDbReport.runtimeVerificationStatus.color
-                    )
-                }
-            }
-
-            item {
-                DiagnosticCard(
-                    title = "Third-Party Cloud Analytics",
-                    status = "ZERO DETECTED",
-                    description = "Firebase Analytics, Crashlytics, Supabase, and external ad/telemetry SDKs are absent from Mnemo.",
-                    icon = Icons.Default.CheckCircle,
-                    accentColor = Emerald500
-                )
             }
         }
     }
@@ -334,7 +320,8 @@ private fun DiagnosticCard(
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -350,15 +337,15 @@ private fun DiagnosticCard(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = accentColor.copy(alpha = 0.14f)
@@ -368,6 +355,8 @@ private fun DiagnosticCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }

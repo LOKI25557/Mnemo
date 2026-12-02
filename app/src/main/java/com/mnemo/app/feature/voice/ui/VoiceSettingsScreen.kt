@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -30,7 +31,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,8 +51,12 @@ import com.mnemo.app.feature.voice.provider.ElevenLabsConfig
 import com.mnemo.app.feature.voice.provider.HybridSpeechRouter
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
 import com.mnemo.app.feature.voice.provider.VoiceMode
+import com.mnemo.app.feature.voice.stt.VoskModelLoader
 import com.mnemo.app.ui.components.ObsidianCircleIconButton
 import com.mnemo.app.ui.theme.Emerald500
+import com.mnemo.core.model.vault.RelationshipMapping
+import com.mnemo.core.model.vault.RelationshipMappingRepository
+import com.mnemo.intelligence.voice.ContextualVocabularyBuilder
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -57,6 +64,10 @@ import java.util.Locale
 fun VoiceSettingsScreen(
     consentManager: VoiceConsentManager,
     speechRouter: HybridSpeechRouter,
+    relationshipRepository: RelationshipMappingRepository? = null,
+    vocabularyBuilder: ContextualVocabularyBuilder? = null,
+    modelLoader: VoskModelLoader? = null,
+    accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID,
     onNavigateBack: () -> Unit
 ) {
     val prefs by consentManager.state.collectAsStateWithLifecycle()
@@ -68,6 +79,25 @@ fun VoiceSettingsScreen(
     var proxyUrlInput by remember(prefs.proxyBaseUrl) { mutableStateOf(prefs.proxyBaseUrl) }
     var proxyTokenInput by remember { mutableStateOf("") }
     var directApiKeyInput by remember { mutableStateOf("") }
+
+    var learnedAliases by remember { mutableStateOf<List<RelationshipMapping>>(emptyList()) }
+    var showAddAliasDialog by remember { mutableStateOf(false) }
+    var editingAlias by remember { mutableStateOf<RelationshipMapping?>(null) }
+    var newAliasInput by remember { mutableStateOf("") }
+    var newTargetInput by remember { mutableStateOf("") }
+    var editAliasText by remember { mutableStateOf("") }
+
+    val refreshAliases = {
+        scope.launch {
+            learnedAliases = relationshipRepository?.getAllRelationships(accountId).orEmpty()
+        }
+    }
+
+    LaunchedEffect(accountId, relationshipRepository) {
+        if (relationshipRepository != null) {
+            learnedAliases = relationshipRepository.getAllRelationships(accountId)
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -358,7 +388,240 @@ fun VoiceSettingsScreen(
                     }
                 }
             }
+
+            if (modelLoader != null) {
+                item {
+                    val modelInfo = modelLoader.loadedModelInfo.collectAsStateWithLifecycle().value
+                    val hasIndianPack = modelLoader.isIndianEnglishPackInstalled()
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Offline Vosk Acoustic Model", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Active: ${modelInfo?.profile?.displayName ?: if (hasIndianPack) "Indian English (en-IN)" else "US English (en-US) + Indian-English Corrector"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (hasIndianPack) {
+                                    "Indian English model pack (en-IN) detected locally."
+                                } else {
+                                    "Bundled US English model active. Optional Indian English pack (`vosk-model-small-en-in-0.4`) supported in `files/vosk-model-en-in`."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (relationshipRepository != null) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Learned Voice Aliases", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "Encrypted SQLCipher dictionary · Scope: $accountId",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { showAddAliasDialog = true },
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text("Add")
+                                }
+                            }
+
+                            if (learnedAliases.isEmpty()) {
+                                Text(
+                                    text = "No confirmed aliases yet. When Mnemo asks \"Did you mean Dadu?\" and you confirm, the mapping stays encrypted here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                learnedAliases.forEach { mapping ->
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "\"${mapping.alias}\" -> ${mapping.contactName}",
+                                                    fontWeight = FontWeight.Medium,
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                                Text(
+                                                    text = "${mapping.contextType} · Used ${mapping.usageCount}x",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Row {
+                                                TextButton(
+                                                    onClick = {
+                                                        editingAlias = mapping
+                                                        editAliasText = mapping.alias
+                                                    }
+                                                ) {
+                                                    Text("Edit")
+                                                }
+                                                TextButton(
+                                                    onClick = {
+                                                        scope.launch {
+                                                            relationshipRepository.deleteRelationship(mapping.alias, accountId)
+                                                            vocabularyBuilder?.invalidateAliases()
+                                                            refreshAliases()
+                                                        }
+                                                    }
+                                                ) {
+                                                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            relationshipRepository.resetRelationships(accountId)
+                                            vocabularyBuilder?.invalidateAliases()
+                                            refreshAliases()
+                                            snackbarHostState.showSnackbar("Learned voice aliases reset for $accountId")
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text("Reset Learned Vocabulary", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    if (showAddAliasDialog && relationshipRepository != null) {
+        AlertDialog(
+            onDismissRequest = { showAddAliasDialog = false },
+            title = { Text("Add Voice Alias") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newAliasInput,
+                        onValueChange = { newAliasInput = it },
+                        label = { Text("Spoken phrase (e.g. 'the do')") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newTargetInput,
+                        onValueChange = { newTargetInput = it },
+                        label = { Text("Intended contact name (e.g. 'Dadu')") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val alias = newAliasInput.trim()
+                        val target = newTargetInput.trim()
+                        if (alias.isNotBlank() && target.isNotBlank()) {
+                            scope.launch {
+                                relationshipRepository.upsertRelationship(
+                                    RelationshipMapping(
+                                        alias = alias,
+                                        contactId = "custom_${target.lowercase(Locale.ROOT)}",
+                                        contactName = target,
+                                        confirmedByUser = true,
+                                        accountId = accountId
+                                    )
+                                )
+                                vocabularyBuilder?.invalidateAliases()
+                                refreshAliases()
+                                newAliasInput = ""
+                                newTargetInput = ""
+                                showAddAliasDialog = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("Save Alias")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddAliasDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    val toEdit = editingAlias
+    if (toEdit != null && relationshipRepository != null) {
+        AlertDialog(
+            onDismissRequest = { editingAlias = null },
+            title = { Text("Edit Voice Alias") },
+            text = {
+                OutlinedTextField(
+                    value = editAliasText,
+                    onValueChange = { editAliasText = it },
+                    label = { Text("Spoken phrase for ${toEdit.contactName}") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val clean = editAliasText.trim()
+                        if (clean.isNotBlank()) {
+                            scope.launch {
+                                relationshipRepository.renameAlias(toEdit.alias, clean, accountId)
+                                vocabularyBuilder?.invalidateAliases()
+                                refreshAliases()
+                                editingAlias = null
+                            }
+                        }
+                    }
+                ) {
+                    Text("Update")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingAlias = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 

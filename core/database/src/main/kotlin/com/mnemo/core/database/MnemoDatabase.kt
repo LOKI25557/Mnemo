@@ -6,11 +6,14 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.mnemo.core.database.dao.ArchiveMetadataDao
 import com.mnemo.core.database.dao.AuditLogDao
 import com.mnemo.core.database.dao.ConnectorSettingDao
 import com.mnemo.core.database.dao.MemoryDao
 import com.mnemo.core.database.dao.MemoryEmbeddingDao
 import com.mnemo.core.database.dao.ReminderDao
+import com.mnemo.core.database.dao.TelemetryEventDao
+import com.mnemo.core.database.entity.ArchiveMetadataEntity
 import com.mnemo.core.database.entity.AuditLogEntity
 import com.mnemo.core.database.entity.ConnectorSettingEntity
 import com.mnemo.core.database.entity.FtsMemoryEntity
@@ -20,6 +23,7 @@ import com.mnemo.core.database.entity.PersonAlbumMappingEntity
 import com.mnemo.core.database.entity.RelationshipMappingDao
 import com.mnemo.core.database.entity.RelationshipMappingEntity
 import com.mnemo.core.database.entity.ReminderEntity
+import com.mnemo.core.database.entity.TelemetryEventEntity
 import com.mnemo.core.database.migration.DatabasePlaintextMigrator
 import com.mnemo.core.database.security.DatabaseEncryptionKeyProvider
 import kotlinx.coroutines.delay
@@ -42,9 +46,11 @@ import java.util.concurrent.atomic.AtomicInteger
         MemoryEmbeddingEntity::class,
         ConnectorSettingEntity::class,
         RelationshipMappingEntity::class,
-        PersonAlbumMappingEntity::class
+        PersonAlbumMappingEntity::class,
+        ArchiveMetadataEntity::class,
+        TelemetryEventEntity::class
     ],
-    version = 3,
+    version = 7,
     exportSchema = false
 )
 abstract class MnemoDatabase : RoomDatabase() {
@@ -54,6 +60,8 @@ abstract class MnemoDatabase : RoomDatabase() {
     abstract fun memoryEmbeddingDao(): MemoryEmbeddingDao
     abstract fun connectorSettingDao(): ConnectorSettingDao
     abstract fun relationshipMappingDao(): RelationshipMappingDao
+    abstract fun archiveMetadataDao(): ArchiveMetadataDao
+    abstract fun telemetryEventDao(): TelemetryEventDao
 
     fun runMaintenance() {
         try {
@@ -164,6 +172,96 @@ abstract class MnemoDatabase : RoomDatabase() {
                     """.trimIndent()
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_person_album_mappings_alias_key` ON `person_album_mappings` (`alias_key`)")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `relationship_mappings` ADD COLUMN `account_id` TEXT NOT NULL DEFAULT 'default'")
+                db.execSQL("ALTER TABLE `relationship_mappings` ADD COLUMN `context_type` TEXT NOT NULL DEFAULT 'CONTACT'")
+                db.execSQL("ALTER TABLE `relationship_mappings` ADD COLUMN `usage_count` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_relationship_mappings_account_id` ON `relationship_mappings` (`account_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_relationship_mappings_contact_id` ON `relationship_mappings` (`contact_id`)")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `archive_metadata` (
+                        `memory_id` TEXT NOT NULL,
+                        `account_id` TEXT NOT NULL,
+                        `owner_hash` TEXT NOT NULL,
+                        `object_key` TEXT NOT NULL,
+                        `source_type` TEXT NOT NULL,
+                        `title_preview` TEXT NOT NULL,
+                        `keywords_summary` TEXT NOT NULL,
+                        `content_hash` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        `archived_at` INTEGER NOT NULL,
+                        `ciphertext_size_bytes` INTEGER NOT NULL,
+                        `ciphertext_checksum` TEXT NOT NULL,
+                        `encryption_version` INTEGER NOT NULL DEFAULT 1,
+                        `sync_status` TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+                        `local_payload_pruned` INTEGER NOT NULL DEFAULT 0,
+                        `local_payload_pruned_at` INTEGER,
+                        `original_local_bytes` INTEGER NOT NULL DEFAULT 0,
+                        `last_error` TEXT,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`memory_id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_archive_metadata_account_id` ON `archive_metadata` (`account_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_archive_metadata_sync_status` ON `archive_metadata` (`sync_status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_archive_metadata_source_type` ON `archive_metadata` (`source_type`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_archive_metadata_archived_at` ON `archive_metadata` (`archived_at`)")
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `telemetry_events` (
+                        `event_id` TEXT NOT NULL,
+                        `device_id` TEXT NOT NULL,
+                        `session_id` TEXT NOT NULL,
+                        `operation_name` TEXT NOT NULL,
+                        `event_type` TEXT NOT NULL,
+                        `started_at` INTEGER NOT NULL,
+                        `completed_at` INTEGER NOT NULL,
+                        `duration_ms` INTEGER NOT NULL,
+                        `success` INTEGER NOT NULL,
+                        `http_status` INTEGER,
+                        `error_category` TEXT NOT NULL DEFAULT 'NONE',
+                        `network_status` TEXT NOT NULL DEFAULT 'UNKNOWN',
+                        `app_flavor` TEXT NOT NULL DEFAULT 'hybrid',
+                        `uploaded` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`event_id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_telemetry_events_uploaded_completed_at` ON `telemetry_events` (`uploaded`, `completed_at`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_telemetry_events_completed_at` ON `telemetry_events` (`completed_at`)")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `last_content_modified_at` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `classification_confidence` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `privacy_policy_version` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `archive_eligible_at` INTEGER NOT NULL DEFAULT 9223372036854775807")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `last_sync_attempt_at` INTEGER")
+                db.execSQL("ALTER TABLE `memory_items` ADD COLUMN `retry_count` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE `archive_metadata` ADD COLUMN `delete_pending_remote` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `archive_metadata` ADD COLUMN `classification_confidence` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `archive_metadata` ADD COLUMN `privacy_policy_version` INTEGER NOT NULL DEFAULT 2")
+                db.execSQL("ALTER TABLE `archive_metadata` ADD COLUMN `last_sync_attempt_at` INTEGER")
+                db.execSQL("ALTER TABLE `archive_metadata` ADD COLUMN `retry_count` INTEGER NOT NULL DEFAULT 0")
             }
         }
 
@@ -348,7 +446,7 @@ abstract class MnemoDatabase : RoomDatabase() {
                 DATABASE_NAME
             )
                 .openHelperFactory(openHelperFactory)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
         }
 
@@ -369,7 +467,7 @@ abstract class MnemoDatabase : RoomDatabase() {
                 dbName
             )
                 .openHelperFactory(openHelperFactory)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
         }
 
@@ -382,7 +480,7 @@ abstract class MnemoDatabase : RoomDatabase() {
                 context.applicationContext,
                 MnemoDatabase::class.java
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .allowMainThreadQueries()
                 .build()
         }

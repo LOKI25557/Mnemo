@@ -109,4 +109,45 @@ class FindContactToolTest {
         assertTrue(result.message.contains("No contact found"))
         assertTrue(result.sources.isEmpty())
     }
+
+    @Test
+    fun testReturnsPrimaryAndSimilarContactsTogether() = runTest {
+        val connector = FakeContactsConnector(
+            contacts = mutableListOf(
+                MemoryItem(
+                    id = "c_dad",
+                    sourceType = DataSourceType.CONTACT,
+                    title = "Dad",
+                    content = "Phone: +91 9000000001",
+                    timestamp = 1000L,
+                    sourceUri = "content://contacts/1"
+                ),
+                MemoryItem(
+                    id = "c_dadu",
+                    sourceType = DataSourceType.CONTACT,
+                    title = "Dadu",
+                    content = "Phone: +91 9000000002",
+                    timestamp = 1000L,
+                    sourceUri = "content://contacts/2"
+                ),
+                MemoryItem(
+                    id = "c_dadaji",
+                    sourceType = DataSourceType.CONTACT,
+                    title = "Dadaji",
+                    content = "Phone: +91 9000000003",
+                    timestamp = 1000L,
+                    sourceUri = "content://contacts/3"
+                )
+            )
+        )
+        val tool = FindContactTool(connector)
+        val result = tool.execute(mapOf("query" to "Dad"))
+
+        assertTrue(result.isSuccess)
+        assertTrue(result.message.contains("Found Dad:\nPhone: +91 9000000001"))
+        assertTrue(result.message.contains("Similar contacts (2):"))
+        assertTrue(result.message.contains("Dadu"))
+        assertTrue(result.message.contains("Dadaji"))
+        assertEquals(3, result.sources.size)
+    }
 }

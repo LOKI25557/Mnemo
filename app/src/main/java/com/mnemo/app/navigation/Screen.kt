@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
  * Screen routes for Mnemo 5-tab architecture + dedicated setup/control views.
  */
 sealed class Screen(val route: String) {
+    object Login : Screen("login")
     object Onboarding : Screen("onboarding")
     object Home : Screen("home")
     object Chat : Screen("chat")
@@ -22,6 +23,7 @@ sealed class Screen(val route: String) {
     object PrivacyCenter : Screen("privacy_center")
     object VoiceSettings : Screen("voice_settings")
     object Diagnostics : Screen("diagnostics")
+    object Observability : Screen("observability")
     object VoiceTest : Screen("voice_test")
 }
 

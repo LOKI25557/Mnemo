@@ -12,7 +12,13 @@ import com.mnemo.core.model.vault.PersonAlbumMapping
 import com.mnemo.core.model.vault.RelationshipMapping
 import java.util.Locale
 
-@Entity(tableName = "relationship_mappings")
+@Entity(
+    tableName = "relationship_mappings",
+    indices = [
+        Index(value = ["account_id"]),
+        Index(value = ["contact_id"])
+    ]
+)
 data class RelationshipMappingEntity(
     @PrimaryKey
     @ColumnInfo(name = "alias_key")
@@ -34,7 +40,16 @@ data class RelationshipMappingEntity(
     val confirmedByUser: Boolean = true,
 
     @ColumnInfo(name = "updated_at")
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+
+    @ColumnInfo(name = "account_id")
+    val accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID,
+
+    @ColumnInfo(name = "context_type")
+    val contextType: String = RelationshipMapping.CONTEXT_CONTACT,
+
+    @ColumnInfo(name = "usage_count")
+    val usageCount: Int = 1
 ) {
     fun toDomainModel(): RelationshipMapping = RelationshipMapping(
         alias = aliasDisplay,
@@ -42,19 +57,37 @@ data class RelationshipMappingEntity(
         contactName = contactName,
         phoneNumber = phoneNumber,
         confirmedByUser = confirmedByUser,
-        updatedAt = updatedAt
+        updatedAt = updatedAt,
+        accountId = accountId,
+        contextType = contextType,
+        usageCount = usageCount
     )
 
     companion object {
-        fun normalizeKey(alias: String): String = alias.trim().lowercase(Locale.ROOT)
+        fun normalizeAccountId(accountId: String): String =
+            accountId.trim().lowercase(Locale.ROOT).ifBlank { RelationshipMapping.DEFAULT_ACCOUNT_ID }
+
+        fun normalizeKey(alias: String, accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID): String {
+            val cleanAlias = alias.trim().lowercase(Locale.ROOT)
+            val cleanAccount = normalizeAccountId(accountId)
+            return if (cleanAccount == RelationshipMapping.DEFAULT_ACCOUNT_ID) {
+                cleanAlias
+            } else {
+                "$cleanAccount::$cleanAlias"
+            }
+        }
+
         fun fromDomainModel(mapping: RelationshipMapping): RelationshipMappingEntity = RelationshipMappingEntity(
-            aliasKey = normalizeKey(mapping.alias),
+            aliasKey = normalizeKey(mapping.alias, mapping.accountId),
             aliasDisplay = mapping.alias.trim(),
             contactId = mapping.contactId,
             contactName = mapping.contactName,
             phoneNumber = mapping.phoneNumber,
             confirmedByUser = mapping.confirmedByUser,
-            updatedAt = mapping.updatedAt
+            updatedAt = mapping.updatedAt,
+            accountId = normalizeAccountId(mapping.accountId),
+            contextType = mapping.contextType,
+            usageCount = mapping.usageCount.coerceAtLeast(1)
         )
     }
 }
@@ -116,8 +149,20 @@ interface RelationshipMappingDao {
     @Query("SELECT * FROM relationship_mappings ORDER BY updated_at DESC")
     suspend fun getAllRelationships(): List<RelationshipMappingEntity>
 
+    @Query("SELECT * FROM relationship_mappings WHERE account_id = :accountId ORDER BY usage_count DESC, updated_at DESC")
+    suspend fun getAllRelationshipsForAccount(accountId: String): List<RelationshipMappingEntity>
+
+    @Query("SELECT * FROM relationship_mappings WHERE contact_id = :contactId AND account_id = :accountId ORDER BY updated_at DESC")
+    suspend fun getAliasesForContact(contactId: String, accountId: String): List<RelationshipMappingEntity>
+
+    @Query("UPDATE relationship_mappings SET usage_count = usage_count + 1, updated_at = :updatedAt WHERE alias_key = :aliasKey")
+    suspend fun incrementUsage(aliasKey: String, updatedAt: Long = System.currentTimeMillis()): Int
+
     @Query("DELETE FROM relationship_mappings WHERE alias_key = :aliasKey")
     suspend fun deleteRelationship(aliasKey: String): Int
+
+    @Query("DELETE FROM relationship_mappings WHERE account_id = :accountId")
+    suspend fun deleteRelationshipsForAccount(accountId: String): Int
 
     @Query("DELETE FROM relationship_mappings")
     suspend fun deleteAllRelationships(): Int

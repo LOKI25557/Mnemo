@@ -4,6 +4,7 @@ import android.content.Context
 import com.mnemo.app.feature.voice.agent.ElevenLabsConversationManager
 import com.mnemo.app.feature.voice.core.AudioLevelMeter
 import com.mnemo.app.feature.voice.core.VoiceManager
+import com.mnemo.app.feature.voice.stt.AndroidPlatformSpeechRecognizer
 import com.mnemo.app.feature.voice.stt.ElevenLabsSttManager
 import com.mnemo.app.feature.voice.tts.ElevenLabsApiClient
 import com.mnemo.app.feature.voice.tts.ElevenLabsAudioPlayer
@@ -39,6 +40,10 @@ class FlavorVoiceProviderFactory : VoiceProviderFactory {
             consentManager = consentManager,
             audioLevelMeter = audioLevelMeter
         )
+        val platformRecognizer = AndroidPlatformSpeechRecognizer(
+            context = context,
+            audioLevelMeter = audioLevelMeter
+        )
         val conversationBridge = ElevenLabsConversationManager(
             context = context,
             assistantEngine = assistantEngine,
@@ -52,6 +57,7 @@ class FlavorVoiceProviderFactory : VoiceProviderFactory {
             networkMonitor = networkMonitor,
             cloudSpeaker = cloudSpeaker,
             cloudRecognizer = cloudRecognizer,
+            platformRecognizer = platformRecognizer,
             conversationalAgentBridge = conversationBridge
         )
     }

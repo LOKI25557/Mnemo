@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Base64
 import android.util.LruCache
+import com.mnemo.core.model.connector.EmailAuthState
 import com.mnemo.core.model.connector.EmailConnector
 import com.mnemo.core.model.connector.EmailMessageRecord
 import com.mnemo.core.model.connector.EmailSearchQuery
@@ -30,9 +31,20 @@ class AndroidGmailConnector(
 
     private val messageCache = LruCache<String, EmailMessageRecord>(60)
 
+    @Volatile
+    private var lastApiError: String? = null
+
     override fun isAvailableInBuild(): Boolean = true
 
-    override suspend fun getSetupStatus(): GmailSetupStatus = oauthManager.refreshStatusState()
+    override suspend fun getSetupStatus(): GmailSetupStatus {
+        val base = oauthManager.refreshStatusState()
+        val apiErr = lastApiError
+        return if (!apiErr.isNullOrBlank() && base.authState == EmailAuthState.CONNECTED) {
+            base.copy(statusDetail = "${base.statusDetail} · Warning: $apiErr")
+        } else {
+            base
+        }
+    }
 
     override suspend fun isAuthorized(): Boolean = oauthManager.getValidAccessToken() != null
 
@@ -46,14 +58,24 @@ class AndroidGmailConnector(
 
     override suspend fun searchEmails(query: EmailSearchQuery): List<EmailMessageRecord> =
         withContext(Dispatchers.IO) {
-            val token = oauthManager.getValidAccessToken() ?: return@withContext emptyList()
+            lastApiError = null
+            var token = oauthManager.getValidAccessToken() ?: return@withContext emptyList()
             val qString = buildGmailSearchQuery(query)
             val encodedQ = URLEncoder.encode(qString, "UTF-8")
             val url = "$GMAIL_BASE/messages?maxResults=${query.maxResults.coerceIn(1, 25)}" +
                 if (qString.isNotBlank()) "&q=$encodedQ" else ""
 
-            val listJson = getJson(url, token) ?: return@withContext emptyList()
-            val messagesArray = listJson.optJSONArray("messages") ?: return@withContext emptyList()
+            var listJson = getJson(url, token)
+            if (listJson == null && lastApiError?.contains("401") == true) {
+                val refreshed = oauthManager.forceRefreshAccessToken()
+                if (refreshed != null) {
+                    token = refreshed
+                    lastApiError = null
+                    listJson = getJson(url, token)
+                }
+            }
+            val resolvedList = listJson ?: return@withContext emptyList()
+            val messagesArray = resolvedList.optJSONArray("messages") ?: return@withContext emptyList()
 
             val results = mutableListOf<EmailMessageRecord>()
             for (i in 0 until messagesArray.length()) {
@@ -190,20 +212,31 @@ class AndroidGmailConnector(
     }.joinToString(" ").trim()
 
     private fun getJson(urlString: String, token: String): JSONObject? {
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("Authorization", "Bearer $token")
                 connectTimeout = 10_000
                 readTimeout = 12_000
             }
-            if (conn.responseCode in 200..299) {
+            val code = conn.responseCode
+            if (code in 200..299) {
+                lastApiError = null
                 JSONObject(conn.inputStream.bufferedReader().readText())
             } else {
+                val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val errMsg = runCatching {
+                    JSONObject(errBody).optJSONObject("error")?.optString("message")
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                lastApiError = "Gmail API HTTP $code${errMsg?.let { ": $it" } ?: ""}"
                 null
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            lastApiError = "Gmail request error: ${e.message ?: "network error"}"
             null
+        } finally {
+            conn?.disconnect()
         }
     }
 

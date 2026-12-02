@@ -43,12 +43,23 @@ import kotlinx.coroutines.launch
 class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val launchStartNanos = System.nanoTime()
+        val launchStartWall = System.currentTimeMillis()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         val app = applicationContext as MnemoApplication
         (app.container.biometricAuthManager as? MnemoBiometricManager)?.attachActivity(this)
         handleIncomingIntent(intent)
+        app.container.observabilityManager.recordEvent(
+            operationName = "APP_LAUNCH",
+            eventType = com.mnemo.core.model.telemetry.TelemetryEventType.LOCAL_OPERATION,
+            startedAtWallMs = launchStartWall,
+            durationMs = ((System.nanoTime() - launchStartNanos) / 1_000_000L).coerceAtLeast(1L),
+            success = true,
+            httpStatus = null,
+            errorCategory = "NONE"
+        )
 
         setContent {
             val prefsState by app.container.appPreferencesManager.state.collectAsState()
@@ -128,6 +139,12 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val app = applicationContext as? MnemoApplication ?: return
+        app.container.observabilityManager.startForegroundHeartbeat()
+    }
+
     override fun onResume() {
         super.onResume()
         val app = applicationContext as? MnemoApplication ?: return
@@ -138,7 +155,25 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         val app = applicationContext as? MnemoApplication ?: return
+        app.container.observabilityManager.stopForegroundHeartbeat()
         app.container.vaultLockManager.onAppBackgrounded()
+        if (!isChangingConfigurations) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).launch {
+                runCatching { app.container.voiceManager.stopAll() }
+                runCatching { app.container.conversationalAgentBridge.endSession() }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        val app = applicationContext as? MnemoApplication
+        if (app != null && !isChangingConfigurations) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).launch {
+                runCatching { app.container.voiceManager.stopAll() }
+                runCatching { app.container.conversationalAgentBridge.endSession() }
+            }
+        }
+        super.onDestroy()
     }
 
     override fun onUserInteraction() {

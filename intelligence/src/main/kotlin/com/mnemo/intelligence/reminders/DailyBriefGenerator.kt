@@ -54,15 +54,21 @@ class DailyBriefGenerator(
         }
 
         val recentMemories = memoryRepository.getAll(limit = 30)
-        val recentNotifications = try {
+        val liveMessages = try {
             if (notificationsConnector?.hasPermission() == true) {
-                notificationsConnector.getRecentMessages(limit = 10)
+                notificationsConnector.searchMessagesInRange("", dayStart, dayEnd)
+                    .ifEmpty { notificationsConnector.getRecentMessages(limit = 10) }
             } else {
-                recentMemories.filter { it.sourceType == DataSourceType.MESSAGE }.take(6)
+                emptyList()
             }
         } catch (_: Exception) {
             emptyList()
         }
+        val storedMessages = recentMemories.filter { it.sourceType == DataSourceType.MESSAGE }.take(6)
+        val recentNotifications = (liveMessages + storedMessages)
+            .distinctBy { it.id }
+            .sortedByDescending { it.timestamp }
+            .take(10)
 
         // Propose any newly detected commitments without auto-confirming them
         commitmentExtractor.scanAndPropose(

@@ -14,6 +14,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -35,6 +38,8 @@ import com.mnemo.app.feature.chat.ChatScreen
 import com.mnemo.app.feature.chat.ChatViewModel
 import com.mnemo.app.feature.memory.MemoriesScreen
 import com.mnemo.app.feature.memory.MemoriesViewModel
+import com.mnemo.app.feature.memory.MemoryVaultTab
+import com.mnemo.app.feature.observability.ObservabilityScreen
 import com.mnemo.app.feature.privacy.PrivacyCenterScreen
 import com.mnemo.app.feature.privacy.PrivacyCenterViewModel
 import com.mnemo.app.feature.settings.SettingsScreen
@@ -46,6 +51,7 @@ import com.mnemo.app.feature.voice.ui.VoiceTestViewModel
 import com.mnemo.app.ui.diagnostics.DiagnosticScreen
 import com.mnemo.app.ui.home.HomeScreen
 import com.mnemo.app.ui.home.HomeViewModel
+import com.mnemo.app.ui.onboarding.LoginScreen
 import com.mnemo.app.ui.onboarding.OnboardingScreen
 import com.mnemo.app.ui.theme.LavenderPastel
 import com.mnemo.app.ui.theme.ObsidianSurface
@@ -62,8 +68,15 @@ fun MnemoNavHost(
 
     val prefsState by app.container.appPreferencesManager.state.collectAsStateWithLifecycle()
     val pendingShare by app.container.sharedImportCoordinator.pendingRequest.collectAsStateWithLifecycle()
+    val isOnlineSwitchActive by app.container.isOnlineAssistantEnabled.collectAsStateWithLifecycle()
+    val isNetworkConnected by app.container.isNetworkConnected.collectAsStateWithLifecycle()
+    var openPrivateVaultOnMemories by remember { mutableStateOf(false) }
 
-    val startDest = if (prefsState.hasCompletedOnboarding) Screen.Home.route else Screen.Onboarding.route
+    val startDest = when {
+        !prefsState.isProfileLoggedIn -> Screen.Login.route
+        !prefsState.hasCompletedOnboarding -> Screen.Onboarding.route
+        else -> Screen.Home.route
+    }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -127,9 +140,43 @@ fun MnemoNavHost(
             startDestination = startDest,
             modifier = Modifier.padding(paddingValues)
         ) {
+            composable(Screen.Login.route) {
+                val isEditing = prefsState.isProfileLoggedIn
+                LoginScreen(
+                    initialPhoneNumber = prefsState.userPhoneNumber,
+                    initialEmail = prefsState.userEmail,
+                    initialNickname = prefsState.userNickname,
+                    isEditingExisting = isEditing,
+                    onSubmitProfile = { phone, email, nickname ->
+                        app.container.appPreferencesManager.saveUserProfile(phone, email, nickname)
+                        app.container.contextualVocabularyBuilder.invalidateContacts()
+                        if (isEditing && navController.previousBackStackEntry != null) {
+                            navController.popBackStack()
+                        } else {
+                            navController.navigate(Screen.Home.route) {
+                                popUpTo(Screen.Login.route) { inclusive = true }
+                            }
+                        }
+                    },
+                    onCancelEdit = if (isEditing && navController.previousBackStackEntry != null) {
+                        { navController.popBackStack() }
+                    } else null
+                )
+            }
+
             composable(Screen.Onboarding.route) {
                 OnboardingScreen(
                     onContinueOffline = {
+                        app.container.voiceConsentManager.switchToOfflineVoice()
+                        app.container.appPreferencesManager.setOnboardingCompleted(true)
+                        navController.navigate(Screen.Home.route) {
+                            popUpTo(Screen.Onboarding.route) { inclusive = true }
+                        }
+                    },
+                    onContinueHybrid = {
+                        app.container.voiceConsentManager.enableElevenLabsFirst(
+                            com.mnemo.app.feature.voice.provider.VoiceMode.ENHANCED_ELEVENLABS
+                        )
                         app.container.appPreferencesManager.setOnboardingCompleted(true)
                         navController.navigate(Screen.Home.route) {
                             popUpTo(Screen.Onboarding.route) { inclusive = true }
@@ -207,6 +254,17 @@ fun MnemoNavHost(
                         }
                     },
                     onNavigateToVoiceSettings = { navController.navigate(Screen.VoiceSettings.route) },
+                    onNavigateToPrivateVault = {
+                        openPrivateVaultOnMemories = true
+                        navController.navigate(Screen.Memories.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onNavigateToProfile = { navController.navigate(Screen.Login.route) },
+                    onToggleOnlineMode = homeViewModel::toggleOnlineMode,
+                    onClearStatusNotice = homeViewModel::clearStatusNotice,
                     onSelectFilter = homeViewModel::selectFilter,
                     onToggleReminder = homeViewModel::toggleReminderCompleted,
                     onDeleteRecentMemory = homeViewModel::deleteMemory,
@@ -253,7 +311,12 @@ fun MnemoNavHost(
                     onStopConversationalAgent = chatViewModel::stopConversationalAgent,
                     onToggleConversationalMute = chatViewModel::toggleConversationalMute,
                     onClearConversationalError = chatViewModel::clearConversationalError,
-                    onSwitchVoiceMode = chatViewModel::switchVoiceMode
+                    onSwitchVoiceMode = chatViewModel::switchVoiceMode,
+                    onToggleOnlineMode = chatViewModel::toggleOnlineMode,
+                    onRetryVoice = chatViewModel::retryVoiceListening,
+                    onConfirmSpeechCorrection = chatViewModel::confirmPendingSpeechCorrection,
+                    onRejectSpeechCorrection = chatViewModel::rejectPendingSpeechCorrection,
+                    onDismissSpeechCorrection = chatViewModel::dismissPendingSpeechCorrection
                 )
             }
 
@@ -264,6 +327,13 @@ fun MnemoNavHost(
                     viewModel(factory = factory)
                 }
                 val memoriesUiState by memoriesViewModel.uiState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(openPrivateVaultOnMemories) {
+                    if (openPrivateVaultOnMemories) {
+                        memoriesViewModel.selectVaultTab(MemoryVaultTab.PRIVATE_VAULT)
+                        openPrivateVaultOnMemories = false
+                    }
+                }
 
                 MemoriesScreen(
                     uiState = memoriesUiState,
@@ -311,12 +381,16 @@ fun MnemoNavHost(
             composable(Screen.Settings.route) {
                 SettingsScreen(
                     prefsState = prefsState,
+                    isOnlineSwitchActive = isOnlineSwitchActive,
+                    onToggleOnlineMode = { app.container.setOnlineAssistantMode(it) },
+                    onEditProfile = { navController.navigate(Screen.Login.route) },
                     onSetTheme = app.container.appPreferencesManager::setThemePreference,
                     onNavigateToDataSources = { navController.navigate(Screen.DataSources.route) },
                     onNavigateToVoiceSettings = { navController.navigate(Screen.VoiceSettings.route) },
                     onNavigateToPrivacyCenter = { navController.navigate(Screen.PrivacyCenter.route) },
                     onNavigateToVoiceStudio = { navController.navigate(Screen.VoiceTest.route) },
                     onNavigateToDiagnostics = { navController.navigate(Screen.Diagnostics.route) },
+                    onNavigateToObservability = { navController.navigate(Screen.Observability.route) },
                     onReplayOnboarding = {
                         app.container.appPreferencesManager.setOnboardingCompleted(false)
                         navController.navigate(Screen.Onboarding.route)
@@ -349,7 +423,10 @@ fun MnemoNavHost(
                     onUpdateGmailClientId = dsViewModel::updateGmailClientId,
                     onSaveGmailClientId = dsViewModel::saveGmailClientId,
                     onBuildGmailSignInIntent = dsViewModel::buildGmailSignInIntent,
-                    onDisconnectGmail = dsViewModel::disconnectGmail
+                    onStartGmailSignIn = dsViewModel::startGmailSignIn,
+                    onHandleNativeGmailResult = dsViewModel::handleNativeGmailResult,
+                    onDisconnectGmail = dsViewModel::disconnectGmail,
+                    onFetchGmailMessages = { dsViewModel.fetchGmailMessagesNow(silent = false) }
                 )
             }
 
@@ -362,6 +439,18 @@ fun MnemoNavHost(
                     onToggleBiometric = privacyViewModel::toggleBiometricLock,
                     onSetRetentionDays = privacyViewModel::setRetentionDays,
                     onSetFutureCloudSyncIntervalHours = privacyViewModel::setFutureCloudSyncIntervalHours,
+                    onToggleCloudArchiving = privacyViewModel::toggleCloudArchiving,
+                    onToggleCloudWifiOnly = privacyViewModel::toggleCloudWifiOnly,
+                    onToggleCloudObservability = privacyViewModel::toggleCloudObservability,
+                    onToggleStorageOptimizationPrune = privacyViewModel::toggleStorageOptimizationPrune,
+                    onUpdateCloudEndpointConfig = privacyViewModel::updateCloudEndpointConfig,
+                    onBuildCloudSignInIntent = privacyViewModel::buildCloudGoogleSignInIntent,
+                    onHandleCloudSignInResult = privacyViewModel::handleCloudGoogleSignInResult,
+                    onDisconnectCloudAccount = privacyViewModel::disconnectCloudAccount,
+                    onSyncCloudNow = privacyViewModel::syncCloudNow,
+                    onRetrieveAndDecryptArchive = privacyViewModel::retrieveAndDecryptArchivedRecord,
+                    onDeleteArchivedRecord = privacyViewModel::deleteArchivedRecord,
+                    onClearDecryptedArchivePreview = privacyViewModel::clearDecryptedArchivePreview,
                     onSetVaultAutoLockTimeout = privacyViewModel::setVaultAutoLockTimeout,
                     onToggleFlagSecure = privacyViewModel::toggleFlagSecure,
                     onLockVaultNow = privacyViewModel::lockVaultNow,
@@ -372,6 +461,14 @@ fun MnemoNavHost(
                     onWipeAllMemory = privacyViewModel::wipeAllEncryptedMemory,
                     onClearBanner = privacyViewModel::clearBanner,
                     onNavigateToDiagnostics = { navController.navigate(Screen.Diagnostics.route) },
+                    onNavigateToPrivateVault = {
+                        openPrivateVaultOnMemories = true
+                        navController.navigate(Screen.Memories.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
@@ -380,6 +477,10 @@ fun MnemoNavHost(
                 VoiceSettingsScreen(
                     consentManager = app.container.voiceConsentManager,
                     speechRouter = app.container.hybridSpeechRouter,
+                    relationshipRepository = app.container.relationshipMappingRepository,
+                    vocabularyBuilder = app.container.contextualVocabularyBuilder,
+                    modelLoader = app.container.voskModelLoader,
+                    accountId = app.container.activeSpeechAccountId(),
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
@@ -390,7 +491,16 @@ fun MnemoNavHost(
                     onNavigateBack = { navController.popBackStack() },
                     onNavigateToPrivacyCenter = { navController.navigate(Screen.PrivacyCenter.route) },
                     voiceModeLabel = voiceState.voiceMode.name.replace('_', ' '),
-                    hasElevenLabsCredentials = voiceState.hasDirectApiKey || voiceState.proxyBaseUrl.isNotBlank()
+                    hasElevenLabsCredentials = voiceState.hasDirectApiKey || voiceState.proxyBaseUrl.isNotBlank(),
+                    isOnlineSwitchActive = isOnlineSwitchActive,
+                    isNetworkConnected = isNetworkConnected
+                )
+            }
+
+            composable(Screen.Observability.route) {
+                ObservabilityScreen(
+                    observabilityManager = app.container.observabilityManager,
+                    onNavigateBack = { navController.popBackStack() }
                 )
             }
 

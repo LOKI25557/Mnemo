@@ -3,7 +3,9 @@ package com.mnemo.app.feature.chat
 import com.mnemo.app.feature.voice.core.VoiceState
 import com.mnemo.app.feature.voice.provider.ConversationalSessionState
 import com.mnemo.app.feature.voice.provider.VoiceMode
+import com.mnemo.app.feature.voice.stt.VoskModelLoader
 import com.mnemo.core.model.MemoryItem
+import com.mnemo.intelligence.voice.SpeechCorrectionResult
 
 data class ChatUiState(
     val messages: List<ChatMessage> = emptyList(),
@@ -22,5 +24,11 @@ data class ChatUiState(
     val suggestedFollowUps: List<String> = emptyList(),
     val pendingClarificationItems: List<MemoryItem> = emptyList(),
     val hasConvAiConsent: Boolean = false,
-    val conversationalState: ConversationalSessionState = ConversationalSessionState()
+    val conversationalState: ConversationalSessionState = ConversationalSessionState(),
+    val modelLoadState: VoskModelLoader.ModelLoadState = VoskModelLoader.ModelLoadState.NOT_LOADED,
+    val modelProfileLabel: String = "en-US (Default Offline)",
+    val userNickname: String = "",
+    val isOnlineSwitchActive: Boolean = false,
+    val correctedTranscriptPreview: String? = null,
+    val pendingSpeechCorrection: SpeechCorrectionResult? = null
 )

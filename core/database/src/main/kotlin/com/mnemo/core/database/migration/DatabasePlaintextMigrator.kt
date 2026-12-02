@@ -48,6 +48,8 @@ object DatabasePlaintextMigrator {
         "connector_settings",
         "relationship_mappings",
         "person_album_mappings",
+        "archive_metadata",
+        "telemetry_events",
         "memory_items_fts",
         "memory_items_fts_content",
         "memory_items_fts_segments",
@@ -69,7 +71,15 @@ object DatabasePlaintextMigrator {
         "index_memory_embeddings_memory_id",
         "index_memory_embeddings_model_version",
         "index_connector_settings_enabled",
-        "index_person_album_mappings_alias_key"
+        "index_person_album_mappings_alias_key",
+        "index_relationship_mappings_account_id",
+        "index_relationship_mappings_contact_id",
+        "index_archive_metadata_account_id",
+        "index_archive_metadata_sync_status",
+        "index_archive_metadata_source_type",
+        "index_archive_metadata_archived_at",
+        "index_telemetry_events_uploaded_completed_at",
+        "index_telemetry_events_completed_at"
     )
 
     private val REQUIRED_FTS_TRIGGERS = setOf(
@@ -299,7 +309,7 @@ object DatabasePlaintextMigrator {
                 MnemoDatabase::class.java,
                 backupFile.name
             )
-                .addMigrations(MnemoDatabase.MIGRATION_1_2, MnemoDatabase.MIGRATION_2_3)
+                .addMigrations(MnemoDatabase.MIGRATION_1_2, MnemoDatabase.MIGRATION_2_3, MnemoDatabase.MIGRATION_3_4)
                 .build()
 
             // Validate source schema for unsupported objects to prevent silent data loss
@@ -325,7 +335,7 @@ object DatabasePlaintextMigrator {
                 dbFile.name
             )
                 .openHelperFactory(openHelperFactory)
-                .addMigrations(MnemoDatabase.MIGRATION_1_2, MnemoDatabase.MIGRATION_2_3)
+                .addMigrations(MnemoDatabase.MIGRATION_1_2, MnemoDatabase.MIGRATION_2_3, MnemoDatabase.MIGRATION_3_4)
                 .build()
 
             // 4. Insert records within an atomic transaction

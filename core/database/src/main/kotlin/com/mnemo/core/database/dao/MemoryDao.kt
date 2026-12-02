@@ -92,4 +92,74 @@ interface MemoryDao {
 
     @Query("SELECT * FROM memory_items ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentTemporary(limit: Int): List<MemoryEntity>
+
+    @Query("""
+        SELECT * FROM memory_items
+        WHERE timestamp BETWEEN :startMs AND :endMs
+        ORDER BY timestamp DESC
+        LIMIT :limit
+    """)
+    suspend fun getByTimestampRange(startMs: Long, endMs: Long, limit: Int = 100): List<MemoryEntity>
+
+    @Query("""
+        SELECT * FROM memory_items
+        WHERE cloud_eligible = 1
+          AND user_approved_for_cloud = 1
+          AND sensitivity_level = 'CLOUD_ELIGIBLE'
+          AND sync_state != 'SYNCED'
+          AND archive_eligible_at <= :nowMs
+        ORDER BY timestamp ASC
+        LIMIT :limit
+    """)
+    suspend fun getCloudApprovedPendingSync(nowMs: Long = System.currentTimeMillis(), limit: Int = 50): List<MemoryEntity>
+
+    @Query("""
+        SELECT * FROM memory_items
+        WHERE cloud_eligible = 1
+          AND user_approved_for_cloud = 1
+          AND sensitivity_level = 'CLOUD_ELIGIBLE'
+          AND sync_state != 'SYNCED'
+        ORDER BY archive_eligible_at ASC
+        LIMIT :limit
+    """)
+    suspend fun getAllCloudApprovedNotYetSynced(limit: Int = 100): List<MemoryEntity>
+
+    @Query("""
+        SELECT COUNT(*) FROM memory_items
+        WHERE cloud_eligible = 1
+          AND user_approved_for_cloud = 1
+          AND sensitivity_level = 'CLOUD_ELIGIBLE'
+          AND sync_state != 'SYNCED'
+          AND archive_eligible_at > :nowMs
+    """)
+    suspend fun countWaitingRetention(nowMs: Long = System.currentTimeMillis()): Int
+
+    @Query("""
+        SELECT * FROM memory_items
+        WHERE cloud_eligible = 1
+          AND user_approved_for_cloud = 1
+          AND sensitivity_level = 'CLOUD_ELIGIBLE'
+          AND sync_state = 'SYNCED'
+          AND retention_eligible = 1
+        ORDER BY timestamp ASC
+        LIMIT :limit
+    """)
+    suspend fun getSyncedRetentionEligible(limit: Int = 100): List<MemoryEntity>
+
+    @Query("""
+        UPDATE memory_items
+        SET sync_state = :syncState,
+            archived_at = :archivedAt,
+            last_sync_attempt_at = :attemptAt,
+            retry_count = :retryCount,
+            version = version + 1
+        WHERE id = :id
+    """)
+    suspend fun updateCloudSyncOutcome(
+        id: String,
+        syncState: String,
+        archivedAt: Long?,
+        attemptAt: Long = System.currentTimeMillis(),
+        retryCount: Int = 0
+    ): Int
 }

@@ -44,8 +44,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,6 +89,9 @@ import com.mnemo.app.feature.voice.provider.ConversationalAgentMode
 import com.mnemo.app.feature.voice.provider.ConversationalConnectionState
 import com.mnemo.app.feature.voice.provider.VoiceMode
 import com.mnemo.app.ui.components.MnemoCompanionOrb
+import com.mnemo.app.ui.components.MnemoOfflineGrey
+import com.mnemo.app.ui.components.MnemoOnlineGreen
+import com.mnemo.app.ui.components.OnlineOfflineMaterialSwitch
 import com.mnemo.app.ui.components.RibbonWave
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.Indigo500
@@ -115,7 +121,12 @@ fun ChatScreen(
     onStopConversationalAgent: () -> Unit = {},
     onToggleConversationalMute: () -> Unit = {},
     onClearConversationalError: () -> Unit = {},
-    onSwitchVoiceMode: (VoiceMode) -> Unit = {}
+    onSwitchVoiceMode: (VoiceMode) -> Unit = {},
+    onToggleOnlineMode: (Boolean) -> Unit = {},
+    onRetryVoice: () -> Unit = {},
+    onConfirmSpeechCorrection: () -> Unit = {},
+    onRejectSpeechCorrection: () -> Unit = {},
+    onDismissSpeechCorrection: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -198,60 +209,40 @@ fun ChatScreen(
                         MnemoCompanionOrb(
                             mode = if (uiState.isLoading) VoiceUiMode.THINKING else uiState.voiceState.toUiMode(),
                             level = uiState.audioLevel,
-                            size = 38.dp
+                            size = 34.dp
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Mnemo Assistant",
+                                text = if (uiState.userNickname.isNotBlank()) "Mnemo · ${uiState.userNickname}" else "Mnemo",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .background(
-                                            if (uiState.isCloudVoiceActive) Indigo500 else Emerald500,
-                                            CircleShape
-                                        )
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = uiState.voiceModeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                )
-                                if (convState.isSupportedInFlavor) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    val switchingToOffline = uiState.voiceMode != VoiceMode.PRIVATE_OFFLINE
-                                    Text(
-                                        text = if (switchingToOffline) "· Offline" else "· ElevenLabs",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable {
-                                            onSwitchVoiceMode(
-                                                if (switchingToOffline) VoiceMode.PRIVATE_OFFLINE else VoiceMode.ENHANCED_ELEVENLABS
-                                            )
-                                        }
-                                    )
-                                }
-                            }
+                            Text(
+                                text = if (uiState.isOnlineSwitchActive) "Online • ElevenLabs" else "Offline • On-Device",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (uiState.isOnlineSwitchActive) MnemoOnlineGreen else MnemoOfflineGrey,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
                         }
                     }
                 },
                 actions = {
-                    if (convState.isSupportedInFlavor) {
+                    OnlineOfflineMaterialSwitch(
+                        isOnline = uiState.isOnlineSwitchActive,
+                        onCheckedChange = onToggleOnlineMode,
+                        compact = true,
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                    if (convState.isSupportedInFlavor && (uiState.isOnlineSwitchActive || isConvActive)) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = if (isConvActive) MaterialTheme.colorScheme.errorContainer else Indigo500.copy(alpha = 0.22f),
                             modifier = Modifier
-                                .padding(end = 4.dp)
+                                .padding(end = 2.dp)
                                 .clickable {
                                     if (isConvActive) {
                                         onStopConversationalAgent()
@@ -271,7 +262,7 @@ fun ChatScreen(
                                 }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -279,10 +270,10 @@ fun ChatScreen(
                                     imageVector = if (isConvActive) Icons.Default.CallEnd else Icons.Default.RecordVoiceOver,
                                     contentDescription = if (isConvActive) "End Live Agent" else "Start ElevenLabs Live Agent",
                                     tint = if (isConvActive) MaterialTheme.colorScheme.error else Indigo500,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Text(
-                                    text = if (isConvActive) "End AI" else "Live AI",
+                                    text = if (isConvActive) "End" else "Live AI",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isConvActive) MaterialTheme.colorScheme.error else Indigo500
@@ -307,13 +298,6 @@ fun ChatScreen(
                             )
                         }
                     }
-                    IconButton(onClick = { showAddMemoryDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.BookmarkAdd,
-                            contentDescription = "Save Memory",
-                            tint = Sky400
-                        )
-                    }
                     IconButton(onClick = { showClearConfirmDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.DeleteSweep,
@@ -329,15 +313,25 @@ fun ChatScreen(
         },
         bottomBar = {
             Column(modifier = Modifier.imePadding()) {
-                AnimatedVisibility(visible = isListening || uiState.isLoading || isSpeaking || uiState.partialTranscript.isNotBlank()) {
+                AnimatedVisibility(visible = isListening || uiState.isLoading || isSpeaking || isConvActive || uiState.partialTranscript.isNotBlank()) {
                     val activeWaveMode = when {
+                        isConvActive && convState.connectionState == ConversationalConnectionState.CONNECTING -> VoiceUiMode.THINKING
+                        isConvActive && convState.agentMode == ConversationalAgentMode.SPEAKING -> VoiceUiMode.SPEAKING
+                        isConvActive -> VoiceUiMode.LISTENING
                         uiState.isLoading -> VoiceUiMode.THINKING
                         isSpeaking -> VoiceUiMode.SPEAKING
                         else -> uiState.voiceState.toUiMode()
                     }
+                    val latestLiveTentative = convState.transcriptEntries.lastOrNull { it.isTentative }?.text
                     val statusLabel = when {
+                        isConvActive -> latestLiveTentative?.takeIf { it.isNotBlank() }
+                            ?: if (convState.agentMode == ConversationalAgentMode.SPEAKING) "ElevenLabs Assistant • Speaking"
+                            else if (convState.connectionState == ConversationalConnectionState.CONNECTING) "Connecting to ElevenLabs..."
+                            else "ElevenLabs Assistant • Listening"
+                        uiState.modelLoadState == com.mnemo.app.feature.voice.stt.VoskModelLoader.ModelLoadState.EXTRACTING ->
+                            "Loading offline speech model..."
                         uiState.partialTranscript.isNotBlank() -> uiState.partialTranscript
-                        isListening -> "Listening"
+                        isListening -> "Listening (${uiState.modelProfileLabel})"
                         uiState.isLoading -> "Searching your memory"
                         isSpeaking -> "Speaking"
                         else -> ""
@@ -366,20 +360,79 @@ fun ChatScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                if (isListening) {
-                                    TextButton(onClick = onStopVoiceListening) {
-                                        Text("Send")
+                                if (isConvActive) {
+                                    TextButton(onClick = onStopConversationalAgent) {
+                                        Text("End")
+                                    }
+                                } else if (isListening) {
+                                    Row {
+                                        TextButton(onClick = onCancelVoice) {
+                                            Text("Cancel")
+                                        }
+                                        TextButton(onClick = onStopVoiceListening) {
+                                            Text("Send")
+                                        }
                                     }
                                 }
                             }
+                            uiState.correctedTranscriptPreview?.takeIf { it.isNotBlank() }?.let { preview ->
+                                Text(
+                                    text = preview,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                                )
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             RibbonWave(
-                                level = uiState.audioLevel,
+                                level = if (isConvActive) convState.audioLevel else uiState.audioLevel,
                                 mode = activeWaveMode,
                                 modifier = Modifier.height(78.dp),
                                 lineCount = 14,
                                 strokeWidth = 1.4.dp
                             )
+                        }
+                    }
+                }
+
+                uiState.pendingSpeechCorrection?.let { pending ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = pending.confirmationPrompt ?: "Did you mean ${pending.selectedCandidate?.targetLabel}?",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Heard \"${pending.rawTranscript}\" · Tap Confirm to save alias on-device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = onConfirmSpeechCorrection,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text("Yes, ${pending.selectedCandidate?.targetLabel ?: "Confirm"}")
+                                }
+                                OutlinedButton(
+                                    onClick = onRejectSpeechCorrection,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text("Keep \"${pending.extractedEntity ?: pending.rawTranscript}\"")
+                                }
+                                TextButton(onClick = onDismissSpeechCorrection) {
+                                    Text("Cancel")
+                                }
+                            }
                         }
                     }
                 }
@@ -408,7 +461,7 @@ fun ChatScreen(
                     onOpenAddMemoryDialog = { showAddMemoryDialog = true },
                     onVoiceInputClick = onMicAction,
                     isLoading = uiState.isLoading,
-                    isListening = isListening
+                    isListening = isListening || isConvActive
                 )
             }
         }
@@ -511,7 +564,7 @@ fun ChatScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             convState.transcriptEntries.takeLast(3).forEach { entry ->
                                 Text(
-                                    text = "${if (entry.isUser) "You" else "Mnemo (Eric)"}: ${entry.text}",
+                                    text = "${if (entry.isUser) "You" else "Mnemo (ElevenLabs)"}: ${entry.text}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -554,9 +607,13 @@ fun ChatScreen(
                             IconButton(onClick = onRetryLastQuery) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Retry",
+                                    contentDescription = "Retry query",
                                     tint = MaterialTheme.colorScheme.error
                                 )
+                            }
+                        } else {
+                            TextButton(onClick = onRetryVoice) {
+                                Text("Retry", color = MaterialTheme.colorScheme.error)
                             }
                         }
                         TextButton(onClick = onClearError) {
@@ -635,7 +692,7 @@ fun ChatScreen(
             title = { Text("Enable ElevenLabs Live Voice?") },
             text = {
                 Text(
-                    "Connects to Mnemo Voice Assistant (Eric) over your network and registers the local ask_mnemo tool so you can query encrypted memories with real-time natural voice. You can switch back to Private Offline anytime."
+                    "Connects to your selected ElevenLabs Voice Assistant over your network and registers the local ask_mnemo tool so you can query encrypted memories with real-time natural voice. You can switch back to Private Offline anytime."
                 )
             },
             confirmButton = {

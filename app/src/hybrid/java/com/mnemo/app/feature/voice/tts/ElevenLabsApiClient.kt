@@ -1,5 +1,6 @@
 package com.mnemo.app.feature.voice.tts
 
+import android.os.Build
 import com.mnemo.app.feature.voice.provider.ElevenLabsConfig
 import com.mnemo.app.feature.voice.provider.ElevenLabsError
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
@@ -22,6 +23,27 @@ import java.net.URL
 class ElevenLabsApiClient(
     private val consentManager: VoiceConsentManager
 ) {
+    @Volatile
+    private var failedProxyUrl: String? = null
+
+    private fun isRunningOnEmulator(): Boolean =
+        Build.FINGERPRINT.contains("generic", ignoreCase = true) ||
+            Build.FINGERPRINT.contains("emulator", ignoreCase = true) ||
+            Build.MODEL.contains("Emulator", ignoreCase = true) ||
+            Build.MODEL.contains("Android SDK built for", ignoreCase = true) ||
+            Build.PRODUCT.contains("sdk", ignoreCase = true)
+
+    private fun isProxyUsable(proxyUrl: String, proxyToken: String): Boolean {
+        if (proxyUrl.isBlank() || proxyToken.isBlank()) return false
+        if (proxyUrl == failedProxyUrl) return false
+        val lower = proxyUrl.lowercase()
+        val isLoopback = lower.contains("://10.0.2.2") ||
+            lower.contains("://127.0.0.1") ||
+            lower.contains("://localhost")
+        if (isLoopback && !isRunningOnEmulator()) return false
+        return true
+    }
+
     suspend fun synthesizeSpeech(
         text: String,
         voiceId: String = consentManager.state.value.selectedVoiceId,
@@ -36,10 +58,10 @@ class ElevenLabsApiClient(
         val proxyToken = consentManager.getProxyAuthToken()
         val directKey = consentManager.getDirectApiKey()
 
-        val useProxy = proxyUrl.isNotBlank() && proxyToken.isNotBlank()
+        val useProxy = isProxyUsable(proxyUrl, proxyToken)
         if (!useProxy && directKey.isBlank()) {
             throw ElevenLabsError.InvalidCredentials(
-                "No ElevenLabs backend proxy or user API key configured in Voice Settings."
+                "No reachable ElevenLabs backend proxy or API key configured."
             )
         }
 
@@ -60,6 +82,9 @@ class ElevenLabsApiClient(
                     authHeaderValue = "Bearer $proxyToken"
                 )
             } catch (proxyErr: Exception) {
+                if (proxyErr is ElevenLabsError.NetworkUnavailable || proxyErr is ElevenLabsError.Timeout) {
+                    failedProxyUrl = proxyUrl
+                }
                 if (directKey.isBlank()) throw proxyErr
             }
         }
@@ -162,10 +187,10 @@ class ElevenLabsApiClient(
         val proxyToken = consentManager.getProxyAuthToken()
         val directKey = consentManager.getDirectApiKey()
 
-        val useProxy = proxyUrl.isNotBlank() && proxyToken.isNotBlank()
+        val useProxy = isProxyUsable(proxyUrl, proxyToken)
         if (!useProxy && directKey.isBlank()) {
             throw ElevenLabsError.InvalidCredentials(
-                "No ElevenLabs backend proxy or user API key configured in Voice Settings."
+                "No reachable ElevenLabs backend proxy or API key configured."
             )
         }
 
@@ -180,6 +205,9 @@ class ElevenLabsApiClient(
                     modelId = modelId
                 )
             } catch (proxyErr: Exception) {
+                if (proxyErr is ElevenLabsError.NetworkUnavailable || proxyErr is ElevenLabsError.Timeout) {
+                    failedProxyUrl = proxyUrl
+                }
                 if (directKey.isBlank()) throw proxyErr
             }
         }
@@ -277,6 +305,12 @@ class ElevenLabsApiClient(
         authHeaderValue: String,
         acceptHeader: String = "audio/mpeg"
     ): ByteArray {
+        val opName = if (endpointUrl.contains("conversation-token")) "ELEVENLABS_CONV_TOKEN" else "ELEVENLABS_TTS"
+        val tWall = System.currentTimeMillis()
+        val tNanos = System.nanoTime()
+        var recordedStatus: Int? = null
+        var recordedOk = false
+        var errCat = "NONE"
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
@@ -294,10 +328,13 @@ class ElevenLabsApiClient(
             }
 
             val code = connection.responseCode
+            recordedStatus = code
             if (code in 200..299) {
+                recordedOk = true
                 return connection.inputStream.use { it.readBytes() }
             }
 
+            errCat = "HTTP_$code"
             val errMsg = try {
                 connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(240) ?: "Request rejected"
             } catch (_: Exception) {
@@ -311,12 +348,24 @@ class ElevenLabsApiClient(
                 else -> ElevenLabsError.HttpFailure(code, errMsg)
             }
         } catch (e: ElevenLabsError) {
+            if (errCat == "NONE") errCat = e.javaClass.simpleName
             throw e
         } catch (e: SocketTimeoutException) {
+            errCat = "TIMEOUT"
             throw ElevenLabsError.Timeout("Connection timed out while contacting voice service.")
         } catch (e: IOException) {
+            errCat = "NETWORK_UNAVAILABLE"
             throw ElevenLabsError.NetworkUnavailable("Network error: ${e.message ?: "disconnected"}")
         } finally {
+            com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+                operationName = opName,
+                eventType = com.mnemo.core.model.telemetry.TelemetryEventType.HTTP_REQUEST,
+                startedAtWallMs = tWall,
+                startedNanos = tNanos,
+                success = recordedOk,
+                httpStatus = recordedStatus,
+                errorCategory = errCat
+            )
             connection?.disconnect()
         }
     }

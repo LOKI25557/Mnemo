@@ -52,12 +52,45 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 2b. Gmail / Email search: "Search my emails from Rahul", "Unread gmail messages", "Find invoice email"
+        // 2a. Launch app checked before email/message/photo filters so "Open Gmail", "Open WhatsApp", "Open Messages", "Open Gallery" launch the app
+        val isDataOpenQuery = lower.contains("file") || lower.contains("pdf") || lower.contains("document") ||
+            lower.contains("folder") || lower.contains("inbox") || lower.contains("emails") ||
+            lower.contains("messages") || lower.contains("chats") || lower.contains("notification") ||
+            lower.contains("photos from") || lower.contains("pictures of") || lower.contains("recent photos") ||
+            lower.contains("my photos") || lower.contains("my email") || lower.contains("my whatsapp")
+        val launchNormalized = lower
+            .removePrefix("please ")
+            .removePrefix("can you ")
+            .removePrefix("could you ")
+            .trim()
+        if (!isDataOpenQuery && (launchNormalized.startsWith("open ") || launchNormalized.startsWith("launch ") || launchNormalized.startsWith("start "))) {
+            val appName = launchNormalized
+                .removePrefix("open ")
+                .removePrefix("launch ")
+                .removePrefix("start ")
+                .removePrefix("the ")
+                .removePrefix("my ")
+                .trim()
+                .replace(Regex("""\s+(?:app|application|please|now|for\s+me|on\s+my\s+phone)$"""), "")
+                .trim()
+            if (appName.isNotBlank()) {
+                return AssistantCommand(
+                    rawQuery = rawQuery,
+                    intent = AssistantIntent.OPEN_APPLICATION,
+                    arguments = mapOf("appName" to appName),
+                    confidenceScore = 0.96f,
+                    entities = listOf(EntityMatch("app_name", appName, 0.95f))
+                )
+            }
+        }
+
+        // 2b. Gmail / Email search: "Search my emails from Rahul", "Fetch gmail messages", "Unread gmail messages"
         if (lower.contains("email") || lower.contains("gmail") || lower.contains("mail from") || lower.contains("inbox")) {
             val sender = Regex("""\bfrom\s+([A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]+)?)""").find(lower)?.groupValues?.getOrNull(1)
             val cleanQuery = sender ?: lower
-                .replace(Regex("""^(?:check|show|find|search|get|read|summarize)\s+(?:my\s+)?"""), "")
-                .replace(Regex("""\b(?:emails?|gmail|inbox|messages?)\b"""), "")
+                .replace(Regex("""^(?:check|show|find|search|get|fetch|sync|list|read|give|view|summarize)\s+(?:me\s+)?(?:my\s+)?"""), "")
+                .replace(Regex("""\b(?:emails?|gmail|inbox|messages?|latest|recent|newest|new|all|please|as\s+well)\b"""), " ")
+                .replace(Regex("""\s+"""), " ")
                 .trim()
                 .trimEnd('.', '!', '?')
             return AssistantCommand(
@@ -99,7 +132,30 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 3. Summary: "Give me a summary of today's important events", "Summarize today", "Daily briefing"
+        // 3. Messages, WhatsApp & Notifications (checked before generic SUMMARIZE_TODAY so "summarize today's messages" routes here)
+        if (lower.contains("message") || lower.contains("text from") || lower.contains("chat") ||
+            lower.contains("notification") || lower.contains("mentioned") || lower.contains("whatsapp") ||
+            lower.contains("sms")) {
+            val sender = extractMessageSender(lower)
+            val keyword = extractMessageKeyword(lower)
+            val queryTarget = sender ?: keyword ?: ""
+
+            return AssistantCommand(
+                rawQuery = rawQuery,
+                intent = AssistantIntent.SEARCH_MESSAGES,
+                arguments = mapOf(
+                    "query" to queryTarget,
+                    "rawQuery" to rawQuery
+                ),
+                confidenceScore = 0.89f,
+                entities = buildList {
+                    if (sender != null) add(EntityMatch("sender", sender, 0.89f))
+                    if (keyword != null) add(EntityMatch("keyword", keyword, 0.85f))
+                }
+            )
+        }
+
+        // 4. Summary: "Give me a summary of today's important events", "Summarize today", "Daily briefing"
         if (lower.contains("summary") || lower.contains("summarize") || lower.contains("briefing")) {
             return AssistantCommand(
                 rawQuery = rawQuery,
@@ -109,7 +165,7 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 4. Commitments: "What commitments did I make this week?", "What did I promise Sarah yesterday?"
+        // 5. Commitments: "What commitments did I make this week?", "What did I promise Sarah yesterday?"
         if (lower.contains("commitment") || lower.contains("promise") || lower.contains("what did i promise")) {
             val target = extractPromiseTarget(lower)
             return AssistantCommand(
@@ -123,45 +179,7 @@ class RuleBasedCommandParser {
             )
         }
 
-        // 5. Messages, WhatsApp & Notifications: "What did Rahul message me?", "Show notifications under messages", "WhatsApp texts"
-        if (lower.contains("message") || lower.contains("text from") || lower.contains("chat") ||
-            lower.contains("notification") || lower.contains("mentioned") || lower.contains("whatsapp")) {
-            val sender = extractMessageSender(lower)
-            val keyword = extractMessageKeyword(lower)
-            val queryTarget = sender ?: keyword ?: ""
-
-            return AssistantCommand(
-                rawQuery = rawQuery,
-                intent = AssistantIntent.SEARCH_MESSAGES,
-                arguments = mapOf(
-                    "query" to queryTarget,
-                    "rawQuery" to rawQuery
-                ),
-                confidenceScore = 0.88f,
-                entities = buildList {
-                    if (sender != null) add(EntityMatch("sender", sender, 0.88f))
-                    if (keyword != null) add(EntityMatch("keyword", keyword, 0.85f))
-                }
-            )
-        }
-
-        // 6. Launch app: "Open the calculator.", "Open calculator", "Launch camera"
-        if (lower.startsWith("open ") || lower.startsWith("launch ") || lower.startsWith("start ")) {
-            val appName = lower.removePrefix("open ")
-                .removePrefix("launch ")
-                .removePrefix("start ")
-                .removePrefix("the ")
-                .trim()
-            return AssistantCommand(
-                rawQuery = rawQuery,
-                intent = AssistantIntent.OPEN_APPLICATION,
-                arguments = mapOf("appName" to appName),
-                confidenceScore = 0.96f,
-                entities = listOf(EntityMatch("app_name", appName, 0.95f))
-            )
-        }
-
-        // 6b. Direct Phone Call placement checked BEFORE Files so "call mom" / "dial rahul" never hits file search
+        // 6. Direct Phone Call placement checked BEFORE Files so "call mom" / "dial rahul" never hits file search
         if (isDirectCallCommand(lower)) {
             val callTarget = extractDirectCallTarget(lower)
             if (!callTarget.isNullOrBlank()) {
@@ -448,7 +466,8 @@ class RuleBasedCommandParser {
         val stopWords = setOf(
             "my", "the", "a", "an", "pdf", "file", "files", "document", "documents",
             "calculator", "camera", "all", "today", "tomorrow", "yesterday", "me", "him", "her",
-            "number", "phone", "contact", "chat", "message", "event", "calendar", "notes", "memory",
+            "number", "phone", "contact", "chat", "message", "event", "events", "calendar",
+            "meeting", "meetings", "schedule", "upcoming", "notes", "memory",
             "what", "when", "where", "how", "who", "why", "settings", "app", "help",
             "details", "information", "info"
         )

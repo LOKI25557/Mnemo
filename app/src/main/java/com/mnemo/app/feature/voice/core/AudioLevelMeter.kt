@@ -42,6 +42,10 @@ class AudioLevelMeter {
         _level.value = computeRmsLevel(samples, sampleCount)
     }
 
+    fun setNormalizedLevel(level: Float) {
+        _level.value = level.coerceIn(0f, 1f)
+    }
+
     fun reset() {
         _level.value = 0f
     }

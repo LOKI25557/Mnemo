@@ -1,0 +1,21 @@
+{
+  "name": "mnemo-cloud-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mnemo privacy-first zero-plaintext Cloudflare Worker API backed by R2 and D1",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/worker.test.ts",
+    "d1:migrate:local": "wrangler d1 migrations apply mnemo-metadata --local",
+    "d1:migrate:remote": "wrangler d1 migrations apply mnemo-metadata --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.3",
+    "wrangler": "^4.170.0"
+  }
+}

@@ -38,11 +38,17 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,8 +62,8 @@ import com.mnemo.app.feature.voice.provider.VoiceMode
 import com.mnemo.app.ui.components.MnemoReactiveWaveform
 import com.mnemo.app.ui.components.ObsidianCircleIconButton
 import com.mnemo.app.ui.components.ObsidianFacetLogo
-import com.mnemo.app.ui.components.ObsidianFloatingVoiceDock
 import com.mnemo.app.ui.components.ObsidianPillFilterChip
+import com.mnemo.app.ui.components.OnlineOfflineMaterialSwitch
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.LavenderPastel
 import com.mnemo.app.ui.theme.LavenderSoft
@@ -96,6 +102,10 @@ fun HomeScreen(
     onNavigateToPrivacy: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
     onNavigateToVoiceSettings: () -> Unit = {},
+    onNavigateToPrivateVault: () -> Unit = onNavigateToMemories,
+    onNavigateToProfile: () -> Unit = {},
+    onToggleOnlineMode: (Boolean) -> Unit = {},
+    onClearStatusNotice: () -> Unit = {},
     onSelectFilter: (DataSourceType?) -> Unit = {},
     onToggleReminder: (ReminderItem) -> Unit = {},
     onDeleteRecentMemory: (String) -> Unit = {},
@@ -103,28 +113,45 @@ fun HomeScreen(
     onRequestOverlayPermission: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {}
 ) {
-    val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+    val baseGreeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         in 5..11 -> "Good morning"
         in 12..16 -> "Good afternoon"
         in 17..21 -> "Good evening"
         else -> "Late night focus"
     }
-
-    val modeLabel = when (uiState.voiceMode) {
-        VoiceMode.PRIVATE_OFFLINE -> "Private Offline"
-        VoiceMode.ENHANCED_ELEVENLABS -> "Enhanced Voice"
-        VoiceMode.CONVERSATIONAL_AGENT -> "Live Agent"
+    val greeting = if (uiState.userNickname.isNotBlank()) {
+        "$baseGreeting, ${uiState.userNickname}"
+    } else {
+        baseGreeting
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val modeLabel = when {
+        uiState.isOnlineSwitchActive && uiState.voiceMode == VoiceMode.CONVERSATIONAL_AGENT -> "Online · ElevenLabs Live"
+        uiState.isOnlineSwitchActive -> "Online · ElevenLabs Ready"
+        else -> "Offline · On-Device"
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(uiState.statusNotice) {
+        uiState.statusNotice?.let {
+            snackbarHostState.showSnackbar(it)
+            onClearStatusNotice()
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { scaffoldPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp),
+                .background(MaterialTheme.colorScheme.background)
+                .padding(scaffoldPadding),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Top Profile & Grid Quick Button (Reference header bar)
+            // 1. Top Profile, Online/Offline Material Switch & Privacy Quick Action
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -141,7 +168,7 @@ fun HomeScreen(
                             border = BorderStroke(1.dp, ObsidianBorder),
                             modifier = Modifier
                                 .size(42.dp)
-                                .clickable { onNavigateToPrivacy() }
+                                .clickable { onNavigateToProfile() }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 ObsidianFacetLogo(size = 24.dp)
@@ -150,9 +177,9 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Mnemo Assistant",
+                                text = "Mnemo",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -176,22 +203,11 @@ fun HomeScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (uiState.isHybridFlavor) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = VioletHero.copy(alpha = 0.22f),
-                                border = BorderStroke(1.dp, VioletPrimary.copy(alpha = 0.55f)),
-                                modifier = Modifier.clickable { onNavigateToVoiceSettings() }
-                            ) {
-                                Text(
-                                    text = "ElevenLabs",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = LavenderPastel,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
+                        OnlineOfflineMaterialSwitch(
+                            isOnline = uiState.isOnlineSwitchActive,
+                            onCheckedChange = onToggleOnlineMode,
+                            compact = true
+                        )
                         ObsidianCircleIconButton(
                             icon = Icons.Default.Shield,
                             contentDescription = "Privacy & Encryption",
@@ -479,56 +495,80 @@ fun HomeScreen(
                     border = BorderStroke(1.dp, MnemoBorderLight),
                     shadowElevation = 2.dp
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(46.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Lock,
-                                        contentDescription = null,
-                                        tint = LilacCoreViolet,
-                                        modifier = Modifier.size(22.dp)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(46.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = null,
+                                            tint = LilacCoreViolet,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column {
+                                    Text(
+                                        text = "${uiState.totalMemoriesCount} General · ${uiState.privateVaultCount} Vault ${if (uiState.isVaultLocked) "(Locked)" else "(Unlocked)"}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MnemoTextSecondaryLight
+                                    )
+                                    Text(
+                                        text = "Data Sources ($activeConnectors/$totalLocalConnectors active)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MnemoTextPrimaryLight
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column {
-                                Text(
-                                    text = "${uiState.totalMemoriesCount} General · ${uiState.privateVaultCount} Vault ${if (uiState.isVaultLocked) "(Locked)" else "(Unlocked)"}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MnemoTextSecondaryLight
-                                )
-                                Text(
-                                    text = "Data Sources ($activeConnectors/$totalLocalConnectors active)",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MnemoTextPrimaryLight
-                                )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "Manage Data Sources",
+                                        tint = MnemoBluePrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(36.dp)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = "Manage Data Sources",
-                                    tint = MnemoBluePrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            OutlinedButton(
+                                onClick = onNavigateToPrivateVault,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("View Private Vault", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = onNavigateToDataSources,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Connectors", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -669,15 +709,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        // Centered Floating Dual-Pill Dock ([+] [Ask Mnemo])
-        ObsidianFloatingVoiceDock(
-            onAddClick = onNavigateToMemories,
-            onVoiceClick = onNavigateToChat,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 16.dp)
-        )
     }
 }
 

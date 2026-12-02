@@ -44,7 +44,9 @@ class MemoriesViewModel(
     private val privacyShield: MnemoPrivacyShield = MnemoPrivacyShield(),
     private val notificationsConnector: NotificationsConnector? = null,
     private val callLogConnector: CallLogConnector? = null,
-    private val mediaConnector: MediaConnector? = null
+    private val mediaConnector: MediaConnector? = null,
+    private val cloudArchiveBridge: com.mnemo.app.feature.cloud.CloudArchiveBridge? = null,
+    private val appPreferencesManager: com.mnemo.app.feature.settings.AppPreferencesManager? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MemoriesUiState())
@@ -61,6 +63,9 @@ class MemoriesViewModel(
     fun selectVaultTab(tab: MemoryVaultTab) {
         _uiState.update { it.copy(activeTab = tab) }
         if (tab == MemoryVaultTab.PRIVATE_VAULT) {
+            if (appPreferencesManager?.state?.value?.isBiometricLockEnabled != true) {
+                vaultLockManager?.unlock()
+            }
             loadPrivateVaultRecords()
         } else {
             loadMemories()
@@ -128,8 +133,55 @@ class MemoriesViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             try {
-                val records = repo.search(query.trim(), limit = 80)
-                _uiState.update { it.copy(privateVaultRecords = records, isVaultLocked = false, isLoading = false) }
+                val trimmed = query.trim()
+                val vaultRecords = repo.search(trimmed, limit = 150)
+
+                val localMsgMemories = withContext(Dispatchers.IO) {
+                    val storedMsgs = if (trimmed.isBlank()) {
+                        memoryRepository.getBySource(DataSourceType.MESSAGE, limit = 150)
+                    } else {
+                        memoryRepository.search(trimmed, limit = 150).filter { it.sourceType == DataSourceType.MESSAGE }
+                    }
+                    val liveNotifs = runCatching {
+                        if (notificationsConnector?.hasPermission() == true) {
+                            if (trimmed.isBlank()) notificationsConnector.getRecentMessages(100)
+                            else notificationsConnector.searchMessages(trimmed)
+                        } else emptyList()
+                    }.getOrDefault(emptyList())
+                    (storedMsgs + liveNotifs)
+                        .distinctBy { it.id }
+                        .map { msg ->
+                            com.mnemo.core.model.vault.PrivateVaultRecord(
+                                id = msg.id,
+                                sourceType = msg.sourceType,
+                                title = msg.title,
+                                content = msg.content,
+                                personName = msg.personName,
+                                sourceUri = msg.sourceUri,
+                                sourcePackage = msg.metadata["package"] ?: msg.metadata["source_package"],
+                                sensitivityLevel = com.mnemo.core.model.privacy.SensitivityLevel.GENERAL_PRIVATE,
+                                contentHash = msg.metadata["content_hash"] ?: msg.id,
+                                createdAt = msg.timestamp,
+                                lastAccessedAt = msg.indexedAt,
+                                updatedAt = msg.indexedAt,
+                                metadata = msg.metadata + mapOf("local_only" to "true")
+                            )
+                        }
+                }
+
+                val merged = (vaultRecords + localMsgMemories)
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.createdAt }
+                    .take(200)
+
+                _uiState.update {
+                    it.copy(
+                        privateVaultRecords = merged,
+                        privateVaultCount = maxOf(it.privateVaultCount, merged.size),
+                        isVaultLocked = false,
+                        isLoading = false
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, userNotification = "Vault load failed: ${e.message}") }
             }
@@ -244,11 +296,16 @@ class MemoriesViewModel(
                     timestamp = System.currentTimeMillis(),
                     metadata = buildMap {
                         put("manual_entry", "true")
+                        put("sensitivity_level", evaluation.sensitivityLevel.name)
                         if (approveForFutureCloud && evaluation.action == PrivacyAction.STORE_TEMPORARY_LOCAL) {
-                            put("approved_for_future_cloud", "true")
+                            put("cloud_eligible", evaluation.allowCloudArchive.toString())
+                            put("user_approved_for_cloud", "true")
+                            put("sync_state", "PENDING_SYNC")
                         }
                     }
                 )
+                val tWall = System.currentTimeMillis()
+                val tNanos = System.nanoTime()
                 if (memoryIngestionPipeline != null) {
                     memoryIngestionPipeline.ingestItems(
                         items = listOf(item),
@@ -260,6 +317,13 @@ class MemoriesViewModel(
                     try {
                         embeddingIndexManager?.indexMemory(item)
                     } catch (_: Exception) {}
+                    com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+                        operationName = "LOCAL_MEMORY_SAVE",
+                        eventType = com.mnemo.core.model.telemetry.TelemetryEventType.LOCAL_OPERATION,
+                        startedAtWallMs = tWall,
+                        startedNanos = tNanos,
+                        success = true
+                    )
                 }
                 val destination = if (evaluation.action == PrivacyAction.STORE_PRIVATE_VAULT) {
                     "Private Memory Vault"
@@ -295,6 +359,12 @@ class MemoriesViewModel(
     fun toggleCloudApproval(item: MemoryItem, approved: Boolean) {
         viewModelScope.launch {
             try {
+                if (approved && item.sourceType != DataSourceType.FILE) {
+                    _uiState.update {
+                        it.copy(userNotification = "Messages, contacts, calls, emails, and photos stay strictly on-device (cloud push restricted).")
+                    }
+                    return@launch
+                }
                 val eval = privacyShield.evaluate(
                     text = item.content,
                     title = item.title,
@@ -308,16 +378,30 @@ class MemoriesViewModel(
                     }
                     return@launch
                 }
+                val tWall = System.currentTimeMillis()
+                val tNanos = System.nanoTime()
                 val updatedMeta = item.metadata.toMutableMap().apply {
-                    put("approved_for_future_cloud", approved.toString())
+                    put("sensitivity_level", eval.sensitivityLevel.name)
+                    put("cloud_eligible", eval.allowCloudArchive.toString())
+                    put("user_approved_for_cloud", approved.toString())
                     put("sync_state", if (approved) "PENDING_SYNC" else "NOT_APPROVED")
                 }
                 val updated = item.copy(metadata = updatedMeta)
                 memoryRepository.insert(updated)
+                if (!approved) {
+                    runCatching { cloudArchiveBridge?.onRecordPrivacyRestricted(item.id) }
+                }
+                com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+                    operationName = "MEMORY_UPDATE",
+                    eventType = com.mnemo.core.model.telemetry.TelemetryEventType.LOCAL_OPERATION,
+                    startedAtWallMs = tWall,
+                    startedNanos = tNanos,
+                    success = true
+                )
                 _uiState.update {
                     it.copy(
                         userNotification = if (approved) {
-                            "Approved for future cloud sync (Not configured — coming in a future update.)"
+                            "Approved for Cloudflare encrypted archive"
                         } else {
                             "Marked local-only (not approved for cloud)"
                         }
@@ -332,11 +416,21 @@ class MemoriesViewModel(
 
     fun deleteMemory(id: String) {
         viewModelScope.launch {
+            val tWall = System.currentTimeMillis()
+            val tNanos = System.nanoTime()
             try {
                 memoryRepository.deleteById(id)
+                runCatching { cloudArchiveBridge?.onRecordPrivacyRestricted(id) }
                 try {
                     embeddingRepository?.deleteByMemoryId(id)
                 } catch (_: Exception) {}
+                com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+                    operationName = "MEMORY_DELETE",
+                    eventType = com.mnemo.core.model.telemetry.TelemetryEventType.LOCAL_OPERATION,
+                    startedAtWallMs = tWall,
+                    startedNanos = tNanos,
+                    success = true
+                )
                 _uiState.update {
                     it.copy(userNotification = "Memory item deleted")
                 }

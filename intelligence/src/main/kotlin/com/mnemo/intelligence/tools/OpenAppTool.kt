@@ -39,8 +39,18 @@ class OpenAppTool(
             )
         }
 
-        val exactOrSingle = matches.firstOrNull { it.title.equals(appName, ignoreCase = true) }
-        if (matches.size > 1 && exactOrSingle == null && arguments["confirmedPackage"].isNullOrBlank()) {
+        val compactName = appName.lowercase().replace(Regex("[\\s._-]+"), "")
+        val topScore = matches.firstOrNull()?.metadata?.get("matchScore")?.toFloatOrNull() ?: 0f
+        val secondScore = matches.getOrNull(1)?.metadata?.get("matchScore")?.toFloatOrNull() ?: 0f
+        val exactOrClearWinner = matches.firstOrNull {
+            it.title.equals(appName, ignoreCase = true) ||
+                it.title.lowercase().replace(Regex("[\\s._-]+"), "") == compactName
+        } ?: if (matches.size > 1 && topScore >= 0.94f && (topScore - secondScore) >= 0.04f) {
+            matches.first()
+        } else {
+            null
+        }
+        if (matches.size > 1 && exactOrClearWinner == null && arguments["confirmedPackage"].isNullOrBlank()) {
             val candidatesList = matches.mapIndexed { idx, candidate ->
                 "${idx + 1}. ${candidate.title} (${candidate.id})"
             }.joinToString("\n")
@@ -54,7 +64,7 @@ class OpenAppTool(
         }
 
         val targetPackage = arguments["confirmedPackage"]?.takeIf { it.isNotBlank() }
-        val app = exactOrSingle
+        val app = exactOrClearWinner
             ?: matches.firstOrNull { it.id == targetPackage }
             ?: matches.first()
 

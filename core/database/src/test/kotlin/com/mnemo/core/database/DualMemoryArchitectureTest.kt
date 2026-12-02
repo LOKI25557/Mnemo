@@ -53,10 +53,44 @@ class DualMemoryArchitectureTest {
     }
 
     @Test
-    fun distinctKeyAliasesExistForGeneralAndPrivateVault() {
-        assertNotEquals(
+    fun distinctKeyAliasesExistForGeneralVaultAndCloudArchive() {
+        val aliases = setOf(
             com.mnemo.core.model.security.KeyStoreProvider.DEFAULT_KEY_ALIAS,
-            com.mnemo.core.model.security.KeyStoreProvider.PRIVATE_VAULT_KEY_ALIAS
+            com.mnemo.core.model.security.KeyStoreProvider.PRIVATE_VAULT_KEY_ALIAS,
+            com.mnemo.core.model.security.KeyStoreProvider.CLOUD_ARCHIVE_KEY_ALIAS,
+            com.mnemo.core.model.security.KeyStoreProvider.CLOUD_SESSION_KEY_ALIAS
         )
+        assertEquals(4, aliases.size)
+    }
+
+    @Test
+    fun archiveMetadataEntityPreservesSyncLifecycleAndLocalSearchFields() {
+        val model = com.mnemo.core.model.cloud.ArchiveMetadataRecord(
+            memoryId = "mem_public_1",
+            accountId = "acct_one",
+            ownerHash = "acct_one",
+            objectKey = "accounts/acct_one/memories/mem_public_1.enc",
+            sourceType = DataSourceType.FILE,
+            titlePreview = "Public Study Note: Distributed Consensus",
+            keywordsSummary = "raft paxos distributed",
+            contentHash = "sha_abc",
+            createdAt = 1000L,
+            archivedAt = 2000L,
+            ciphertextSizeBytes = 512L,
+            ciphertextChecksum = "0".repeat(64),
+            encryptionVersion = 1,
+            syncState = SyncState.SYNCED,
+            localPayloadPruned = true,
+            localPayloadPrunedAt = 3000L,
+            originalLocalBytes = 1024L
+        )
+        val roundTripped = com.mnemo.core.database.entity.ArchiveMetadataEntity
+            .fromDomainModel(model)
+            .toDomainModel()
+        assertEquals(model.memoryId, roundTripped.memoryId)
+        assertEquals(model.accountId, roundTripped.accountId)
+        assertEquals(SyncState.SYNCED, roundTripped.syncState)
+        assertEquals(1024L, roundTripped.originalLocalBytes)
+        assertEquals(true, roundTripped.localPayloadPruned)
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import com.mnemo.core.database.security.DatabaseEncryptionKeyProvider
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -59,5 +60,13 @@ class MnemoDatabaseTest {
         // Must not throw when called repeatedly or without active DB
         MnemoDatabase.closeInstance()
         MnemoDatabase.closeInstance()
+    }
+
+    @Test
+    fun testBuildOrFtsQueryStripsNoiseWordsAndJoinsWithOr() {
+        val orQuery = com.mnemo.core.database.repository.RoomMemoryRepository.buildOrFtsQuery(
+            "Find my project document"
+        )
+        assertEquals("project* OR document*", orQuery)
     }
 }

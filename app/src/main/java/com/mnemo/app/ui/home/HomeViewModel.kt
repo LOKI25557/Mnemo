@@ -35,7 +35,10 @@ class HomeViewModel(
     private val voiceConsentManager: VoiceConsentManager? = null,
     private val privateVaultRepository: PrivateVaultRepository? = null,
     private val vaultLockManager: VaultLockManager? = null,
-    private val voiceManager: VoiceManager? = null
+    private val voiceManager: VoiceManager? = null,
+    private val appPreferencesManager: com.mnemo.app.feature.settings.AppPreferencesManager? = null,
+    private val onlineAssistantFlow: StateFlow<Boolean>? = null,
+    private val onToggleOnlineAssistant: ((Boolean) -> Boolean)? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -49,6 +52,7 @@ class HomeViewModel(
         observeVoiceActivity()
         observeReminders()
         observeVoicePreferences()
+        observeUserProfileAndOnlineMode()
         loadRecentMemories()
         refreshDashboardData()
         refreshOverlayStatus()
@@ -199,6 +203,46 @@ class HomeViewModel(
                 _uiState.update { it.copy(isFloatingBubbleActive = isActive) }
             }
         }
+    }
+
+    private fun observeUserProfileAndOnlineMode() {
+        appPreferencesManager?.let { pm ->
+            viewModelScope.launch {
+                pm.state.collect { prefs ->
+                    _uiState.update { it.copy(userNickname = prefs.userNickname.trim()) }
+                }
+            }
+        }
+        onlineAssistantFlow?.let { flow ->
+            viewModelScope.launch {
+                flow.collect { isOnline ->
+                    _uiState.update { it.copy(isOnlineSwitchActive = isOnline) }
+                }
+            }
+        }
+    }
+
+    fun toggleOnlineMode(enableOnline: Boolean) {
+        val active = onToggleOnlineAssistant?.invoke(enableOnline) ?: false
+        if (enableOnline && !active) {
+            _uiState.update {
+                it.copy(
+                    isOnlineSwitchActive = false,
+                    statusNotice = "No active internet connection — Offline Voice Assistant active."
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    isOnlineSwitchActive = active,
+                    statusNotice = if (active) "Switched to Online Mode (ElevenLabs ready)." else "Switched to Offline Mode."
+                )
+            }
+        }
+    }
+
+    fun clearStatusNotice() {
+        _uiState.update { it.copy(statusNotice = null) }
     }
 
     private fun observePrivateVaultState() {

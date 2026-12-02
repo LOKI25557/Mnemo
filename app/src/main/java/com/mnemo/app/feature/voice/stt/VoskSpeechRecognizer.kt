@@ -10,6 +10,8 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import com.mnemo.app.feature.voice.core.AudioLevelMeter
 import com.mnemo.core.model.speech.SpeechRecognizer
@@ -30,11 +32,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Structured speech event distinguishing live partial hypotheses from finalized segments.
+ * Structured speech event distinguishing live partial hypotheses from finalized segments
+ * and preserving Vosk N-best recognition alternatives for contextual reranking.
  */
 data class SpeechTranscriptEvent(
     val text: String,
-    val isFinal: Boolean
+    val isFinal: Boolean,
+    val alternatives: List<String> = emptyList()
 )
 
 /**
@@ -55,6 +59,8 @@ class VoskSpeechRecognizer(
     private var activeAudioRecord: AudioRecord? = null
     private var activeRecognizer: Recognizer? = null
     private var activeFocusRequest: AudioFocusRequest? = null
+    private var activeNoiseSuppressor: NoiseSuppressor? = null
+    private var activeEchoCanceler: AcousticEchoCanceler? = null
 
     @Volatile
     private var isCurrentlyListening: Boolean = false
@@ -94,7 +100,10 @@ class VoskSpeechRecognizer(
             try {
                 requestAudioFocus()
                 val model = modelLoader.loadModel()
-                val recognizer = Recognizer(model, VoskModelLoader.SAMPLE_RATE)
+                val recognizer = Recognizer(model, VoskModelLoader.SAMPLE_RATE).apply {
+                    runCatching { setWords(true) }
+                    runCatching { setMaxAlternatives(MAX_ALTERNATIVES) }
+                }
 
                 val sampleRateInt = VoskModelLoader.SAMPLE_RATE.toInt()
                 val minBuf = AudioRecord.getMinBufferSize(
@@ -103,8 +112,8 @@ class VoskSpeechRecognizer(
                     AudioFormat.ENCODING_PCM_16BIT
                 ).coerceAtLeast(4096)
 
-                val audioRecord = AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
+                var audioRecord = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     sampleRateInt,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
@@ -112,10 +121,33 @@ class VoskSpeechRecognizer(
                 )
                 if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
                     audioRecord.release()
+                    audioRecord = AudioRecord(
+                        MediaRecorder.AudioSource.MIC,
+                        sampleRateInt,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        minBuf * 2
+                    )
+                }
+                if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+                    audioRecord.release()
                     recognizer.close()
                     abandonAudioFocus()
                     close(IOException("Failed to initialize microphone AudioRecord."))
                     return@callbackFlow
+                }
+
+                runCatching {
+                    if (NoiseSuppressor.isAvailable()) {
+                        activeNoiseSuppressor = NoiseSuppressor.create(audioRecord.audioSessionId)?.apply {
+                            enabled = true
+                        }
+                    }
+                    if (AcousticEchoCanceler.isAvailable()) {
+                        activeEchoCanceler = AcousticEchoCanceler.create(audioRecord.audioSessionId)?.apply {
+                            enabled = true
+                        }
+                    }
                 }
 
                 activeRecognizer = recognizer
@@ -129,11 +161,44 @@ class VoskSpeechRecognizer(
                     val byteBuf = ByteArray(shortBuf.size * 2)
                     var lastPartialSent = ""
                     var sentFinalAlready = false
+                    var zeroPcmFrames = 0
+                    var switchedToMicSource = false
 
                     try {
                         while (isActive && isCurrentlyListening && !finishRequested.get()) {
                             val read = audioRecord.read(shortBuf, 0, shortBuf.size)
                             if (read > 0) {
+                                var maxSample = 0
+                                for (i in 0 until read) {
+                                    val a = kotlin.math.abs(shortBuf[i].toInt())
+                                    if (a > maxSample) maxSample = a
+                                }
+                                if (maxSample == 0 && !switchedToMicSource) {
+                                    zeroPcmFrames++
+                                    if (zeroPcmFrames >= 15) {
+                                        switchedToMicSource = true
+                                        runCatching { audioRecord.stop() }
+                                        runCatching { audioRecord.release() }
+                                        val micFallback = AudioRecord(
+                                            MediaRecorder.AudioSource.MIC,
+                                            sampleRateInt,
+                                            AudioFormat.CHANNEL_IN_MONO,
+                                            AudioFormat.ENCODING_PCM_16BIT,
+                                            minBuf * 2
+                                        )
+                                        if (micFallback.state == AudioRecord.STATE_INITIALIZED) {
+                                            audioRecord = micFallback
+                                            activeAudioRecord = micFallback
+                                            micFallback.startRecording()
+                                            continue
+                                        } else {
+                                            runCatching { micFallback.release() }
+                                        }
+                                    }
+                                } else if (maxSample > 0) {
+                                    zeroPcmFrames = 0
+                                }
+
                                 audioLevelMeter.updateFromPcm(shortBuf, read)
                                 for (i in 0 until read) {
                                     val s = shortBuf[i].toInt()
@@ -143,13 +208,22 @@ class VoskSpeechRecognizer(
 
                                 val isSegmentEnd = recognizer.acceptWaveForm(byteBuf, read * 2)
                                 if (isSegmentEnd) {
-                                    val finalText = extractHypothesisText(recognizer.result, isPartial = false)
+                                    val resultJson = recognizer.result
+                                    val alts = extractAlternativeTexts(resultJson)
+                                    val finalText = extractHypothesisText(resultJson, isPartial = false)
+                                        .ifBlank { alts.firstOrNull().orEmpty() }
                                     if (finalText.isNotBlank()) {
                                         hasReceivedSpeech.set(true)
                                         lastSpeechActivityMs.set(System.currentTimeMillis())
                                         lastPartialSent = ""
                                         sentFinalAlready = true
-                                        trySend(SpeechTranscriptEvent(finalText, isFinal = true))
+                                        trySend(
+                                            SpeechTranscriptEvent(
+                                                text = finalText,
+                                                isFinal = true,
+                                                alternatives = alts
+                                            )
+                                        )
                                     }
                                 } else {
                                     val partialText = extractHypothesisText(recognizer.partialResult, isPartial = true)
@@ -181,12 +255,21 @@ class VoskSpeechRecognizer(
 
                         // Always flush any remaining spoken phrase from Vosk before closing
                         if (hasReceivedSpeech.get() || finishRequested.get() || !sentFinalAlready) {
-                            val tail = extractHypothesisText(
-                                runCatching { recognizer.finalResult }.getOrNull(),
-                                isPartial = false
-                            )
-                            if (tail.isNotBlank()) {
-                                trySend(SpeechTranscriptEvent(tail, isFinal = true))
+                            val tailJson = runCatching { recognizer.finalResult }.getOrNull()
+                            val tailAlts = extractAlternativeTexts(tailJson)
+                            val tail = extractHypothesisText(tailJson, isPartial = false)
+                                .ifBlank { tailAlts.firstOrNull().orEmpty() }
+                            val resolvedTail = tail.ifBlank {
+                                if (!sentFinalAlready) lastPartialSent else ""
+                            }
+                            if (resolvedTail.isNotBlank()) {
+                                trySend(
+                                    SpeechTranscriptEvent(
+                                        text = resolvedTail,
+                                        isFinal = true,
+                                        alternatives = tailAlts
+                                    )
+                                )
                             }
                         }
                     } catch (e: Exception) {
@@ -267,6 +350,14 @@ class VoskSpeechRecognizer(
     private fun stopActiveSessionInternal() {
         isCurrentlyListening = false
         try {
+            activeNoiseSuppressor?.release()
+        } catch (_: Exception) {}
+        activeNoiseSuppressor = null
+        try {
+            activeEchoCanceler?.release()
+        } catch (_: Exception) {}
+        activeEchoCanceler = null
+        try {
             activeAudioRecord?.stop()
         } catch (_: Exception) {}
         try {
@@ -316,16 +407,35 @@ class VoskSpeechRecognizer(
         return try {
             val json = JSONObject(jsonString)
             val key = if (isPartial) "partial" else "text"
-            json.optString(key, "").trim()
+            val direct = json.optString(key, "").trim()
+            if (direct.isNotBlank() || isPartial) return direct
+            extractAlternativeTexts(jsonString).firstOrNull().orEmpty()
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    private fun extractAlternativeTexts(jsonString: String?): List<String> {
+        if (jsonString.isNullOrBlank()) return emptyList()
+        return try {
+            val json = JSONObject(jsonString)
+            val arr = json.optJSONArray("alternatives") ?: return emptyList()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val text = arr.optJSONObject(i)?.optString("text", "")?.trim().orEmpty()
+                    if (text.isNotBlank() && !contains(text)) add(text)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 
     fun isListening(): Boolean = isCurrentlyListening
 
     companion object {
-        const val DEFAULT_SILENCE_TIMEOUT_MS = 2200L
+        const val MAX_ALTERNATIVES = 5
+        const val DEFAULT_SILENCE_TIMEOUT_MS = 2400L
         const val DEFAULT_NO_SPEECH_TIMEOUT_MS = 7500L
         const val DEFAULT_MAX_LISTEN_DURATION_MS = 30_000L
     }

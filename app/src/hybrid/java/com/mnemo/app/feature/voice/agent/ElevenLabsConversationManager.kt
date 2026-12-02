@@ -11,6 +11,7 @@ import com.mnemo.app.feature.voice.provider.ConversationalConnectionState
 import com.mnemo.app.feature.voice.provider.ConversationalSessionState
 import com.mnemo.app.feature.voice.provider.ConversationalTranscriptEntry
 import com.mnemo.app.feature.voice.provider.ElevenLabsConfig
+import com.mnemo.app.feature.voice.provider.LocalHandoffEvent
 import com.mnemo.app.feature.voice.provider.NetworkAvailabilityMonitor
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
 import com.mnemo.app.feature.voice.provider.VoicePrivacyGateway
@@ -146,6 +147,17 @@ class ElevenLabsConversationManager(
                                 lastToolCallSummary = "ask_mnemo(\"$query\") -> ${summary.take(100)}"
                             )
                         }
+                    },
+                    onPrivateLocalHandoff = { query, localResult ->
+                        _sessionState.update { state ->
+                            state.copy(
+                                latestLocalHandoff = LocalHandoffEvent(
+                                    id = UUID.randomUUID().toString(),
+                                    query = query,
+                                    result = localResult
+                                )
+                            )
+                        }
                     }
                 )
 
@@ -164,6 +176,18 @@ class ElevenLabsConversationManager(
                                 conversationId = conversationId,
                                 errorMessage = null
                             )
+                        }
+                        scope.launch {
+                            kotlinx.coroutines.delay(300)
+                            runCatching {
+                                activeSession?.sendContextualUpdate(
+                                    "SYSTEM CONTEXT: You are Mnemo Voice Assistant running inside the Mnemo Android app. " +
+                                        "Always respond concisely in English. For all local phone requests (calling contacts, " +
+                                        "finding phone numbers, checking Gmail, call logs, messages, calendar, photos, files, or opening apps), " +
+                                        "the Mnemo app executes them automatically on-device and renders the result card on screen. " +
+                                        "Never say you lack access to contacts, calls, or device data; instead confirm warmly that Mnemo pulled it up on screen."
+                                )
+                            }
                         }
                     },
                     onStatusChange = { status ->
@@ -295,6 +319,14 @@ class ElevenLabsConversationManager(
         val session = activeSession ?: return
         finalizeUserTranscript(clean)
         session.sendUserMessage(clean)
+    }
+
+    override fun sendContextualUpdate(context: String) {
+        val clean = context.trim()
+        if (clean.isBlank()) return
+        runCatching {
+            activeSession?.sendContextualUpdate(clean)
+        }
     }
 
     override fun clearTranscript() {

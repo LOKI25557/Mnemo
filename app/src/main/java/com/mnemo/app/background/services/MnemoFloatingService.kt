@@ -32,8 +32,13 @@ import com.mnemo.app.feature.bubble.FloatingAssistantOverlay
 import com.mnemo.app.feature.bubble.FloatingAssistantUiState
 import com.mnemo.app.feature.bubble.OverlayPermissionManager
 import com.mnemo.app.feature.bubble.OverlayViewTreeOwner
+import com.mnemo.app.feature.voice.core.VoiceManager
 import com.mnemo.app.feature.voice.core.VoiceState
+import com.mnemo.app.feature.voice.provider.VoiceMode
+import com.mnemo.app.feature.voice.stt.VoskModelLoader
 import com.mnemo.core.model.AssistantError
+import com.mnemo.core.model.vault.RelationshipMapping
+import com.mnemo.intelligence.voice.CorrectionDecisionKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +48,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -137,6 +143,54 @@ class MnemoFloatingService : Service() {
                     _uiState.update { it.copy(audioLevel = level) }
                 }
             }
+            serviceScope.launch {
+                vm.modelLoadState.collect { loadState ->
+                    _uiState.update { it.copy(modelLoadState = loadState) }
+                }
+            }
+            serviceScope.launch {
+                vm.modelLoader.loadedModelInfo.collect { info ->
+                    if (info != null) {
+                        _uiState.update {
+                            it.copy(
+                                modelProfileLabel = if (info.hasIndianEnglishPack) "en-IN" else "en-US"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val consentMgr = app?.container?.voiceConsentManager
+        val netMonitor = app?.container?.networkAvailabilityMonitor
+        val speechRouter = app?.container?.hybridSpeechRouter
+        if (consentMgr != null && netMonitor != null && speechRouter != null) {
+            serviceScope.launch {
+                combine(
+                    consentMgr.state,
+                    netMonitor.observeNetworkAvailable(),
+                    speechRouter.routeStatus
+                ) { prefs, isOnline, route ->
+                    when {
+                        prefs.voiceMode == VoiceMode.PRIVATE_OFFLINE ->
+                            false to "Offline • On-Device"
+                        !isOnline ->
+                            false to "Offline • No Internet"
+                        prefs.voiceMode == VoiceMode.CONVERSATIONAL_AGENT ->
+                            true to "Hybrid • ElevenLabs Live"
+                        route.fallbackReason != null && !route.isCloudActive ->
+                            false to "Hybrid • Local Voice Fallback"
+                        else ->
+                            true to "Hybrid • ElevenLabs"
+                    }
+                }.collect { (cloudActive, label) ->
+                    _uiState.update {
+                        it.copy(
+                            isCloudVoiceActive = cloudActive,
+                            voiceModeLabel = label
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -190,9 +244,15 @@ class MnemoFloatingService : Service() {
         createNotificationChannel()
 
         val notification = buildForegroundNotification()
+        val hasMicPerm = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
 
         val foregroundServiceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (hasMicPerm) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            types
         } else {
             0
         }
@@ -203,6 +263,25 @@ class MnemoFloatingService : Service() {
             notification,
             foregroundServiceType
         )
+    }
+
+    private fun ensureMicrophoneForegroundService() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildForegroundNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        } catch (_: Exception) {
+            // Best-effort promotion if OS restricts late microphone FGS promotion from background
+        }
     }
 
     private fun createNotificationChannel() {
@@ -300,7 +379,21 @@ class MnemoFloatingService : Service() {
                     },
                     onSendQuery = { query -> submitQuery(query) },
                     onVoiceClick = { toggleFloatingVoiceInput() },
-                    onStopSpeakingClick = { stopActiveSpeaking() }
+                    onStopSpeakingClick = { stopActiveSpeaking() },
+                    onRetryVoiceClick = {
+                        _uiState.update {
+                            it.copy(
+                                error = null,
+                                micStatusHint = null,
+                                correctedTranscriptPreview = null,
+                                pendingCorrectionPrompt = null
+                            )
+                        }
+                        toggleFloatingVoiceInput(fromBubbleTap = false)
+                    },
+                    onCancelVoiceClick = { stopActiveVoiceSession() },
+                    onConfirmCorrectionClick = { confirmFloatingCorrection() },
+                    onRejectCorrectionClick = { rejectFloatingCorrection() }
                 )
             }
         }
@@ -432,7 +525,12 @@ class MnemoFloatingService : Service() {
         windowManager.updateViewLayout(overlayContainer, windowParams)
 
         if (autoStartVoice && !_uiState.value.isListening && !_uiState.value.isLoading) {
-            toggleFloatingVoiceInput(fromBubbleTap = true)
+            serviceScope.launch {
+                kotlinx.coroutines.delay(140L)
+                if (isViewAttached && _uiState.value.isExpanded && !_uiState.value.isListening && !_uiState.value.isLoading) {
+                    toggleFloatingVoiceInput(fromBubbleTap = true)
+                }
+            }
         }
     }
 
@@ -469,7 +567,7 @@ class MnemoFloatingService : Service() {
             serviceScope.launch {
                 if (job != null && job.isActive) {
                     vm.requestFinishListening()
-                    val finished = kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                    val finished = kotlinx.coroutines.withTimeoutOrNull(16_000L) {
                         job.join()
                         true
                     } ?: false
@@ -480,12 +578,12 @@ class MnemoFloatingService : Service() {
                     job.cancel()
                 }
                 voiceListenJob = null
-                val transcript = vm.stopListening()
-                if (transcript.isNotBlank()) {
-                    submitQuery(transcript, speakResponse = true)
-                } else {
-                    _uiState.update { it.copy(partialTranscript = "") }
-                }
+                val rawTranscript = vm.stopListening()
+                handleFloatingSpokenTranscript(
+                    rawTranscript = rawTranscript,
+                    alternatives = vm.latestAlternatives.value,
+                    fromBubbleTap = fromBubbleTap
+                )
             }
             return
         }
@@ -495,7 +593,8 @@ class MnemoFloatingService : Service() {
         ) {
             _uiState.update {
                 it.copy(
-                    micStatusHint = "Grant Microphone access in Mnemo Settings or tap below to type.",
+                    isPermissionMissing = true,
+                    micStatusHint = "Microphone permission is missing. Grant Microphone access in Mnemo Settings or type below.",
                     error = if (fromBubbleTap) null else AssistantError.permissionDenied(
                         android.Manifest.permission.RECORD_AUDIO,
                         "Microphone permission is required for voice input. Grant it in Mnemo Settings."
@@ -505,43 +604,207 @@ class MnemoFloatingService : Service() {
             return
         }
 
+        ensureMicrophoneForegroundService()
         voiceSpeakJob?.cancel()
         vm.stopSpeaking()
-        _uiState.update { it.copy(error = null, partialTranscript = "", micStatusHint = null) }
+        _uiState.update {
+            it.copy(
+                error = null,
+                partialTranscript = "",
+                micStatusHint = null,
+                isPermissionMissing = false,
+                correctedTranscriptPreview = null,
+                pendingCorrectionPrompt = null
+            )
+        }
 
         voiceListenJob?.cancel()
         voiceListenJob = serviceScope.launch {
             var latest = ""
             try {
                 vm.startListeningEvents().collect { event ->
-                    latest = vm.finalTranscript.value.ifBlank { event.text }
+                    val candidate = event.text.ifBlank { vm.finalTranscript.value.ifBlank { vm.partialTranscript.value } }
+                    if (candidate.isNotBlank()) latest = candidate
                     _uiState.update {
                         it.copy(partialTranscript = vm.partialTranscript.value.ifBlank { event.text })
                     }
                 }
-                val finalQuery = latest.ifBlank { vm.finalTranscript.value }.trim()
-                if (finalQuery.isNotBlank()) {
-                    submitQuery(finalQuery, speakResponse = true)
-                }
+                val rawFinal = latest.ifBlank { vm.finalTranscript.value }.ifBlank { vm.partialTranscript.value }.trim()
+                handleFloatingSpokenTranscript(
+                    rawTranscript = rawFinal,
+                    alternatives = vm.latestAlternatives.value,
+                    fromBubbleTap = fromBubbleTap
+                )
             } catch (_: CancellationException) {
             } catch (_: SecurityException) {
                 _uiState.update {
                     it.copy(
-                        micStatusHint = "Android blocked background mic capture. Tap the Mic button directly to speak.",
+                        micStatusHint = "Microphone permission required. Grant Microphone access in Mnemo Settings or type below.",
                         error = null
                     )
                 }
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        micStatusHint = if (fromBubbleTap) "Tap the Mic button or type below." else null,
-                        error = if (fromBubbleTap) null else AssistantError.executionFailed(
-                            e.message ?: "Voice recognition failed."
-                        )
+                var salvaged = latest.ifBlank { vm.partialTranscript.value }.trim()
+                if (salvaged.isBlank()) {
+                    // Fallback directly to on-device Vosk recognizer inside background overlay service
+                    runCatching {
+                        app.container.voskSpeechRecognizer.startListeningEvents().collect { ev ->
+                            if (ev.text.isNotBlank()) salvaged = ev.text
+                            _uiState.update { it.copy(partialTranscript = salvaged) }
+                        }
+                    }
+                }
+                if (salvaged.isNotBlank()) {
+                    handleFloatingSpokenTranscript(
+                        rawTranscript = salvaged,
+                        alternatives = vm.latestAlternatives.value,
+                        fromBubbleTap = fromBubbleTap
                     )
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            micStatusHint = "Tap Mic and speak clearly, or type your question below.",
+                            error = null
+                        )
+                    }
                 }
             }
         }
+    }
+
+    private suspend fun handleFloatingSpokenTranscript(
+        rawTranscript: String,
+        alternatives: List<String>,
+        fromBubbleTap: Boolean
+    ) {
+        val rawClean = rawTranscript.trim()
+        if (rawClean.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    partialTranscript = "",
+                    micStatusHint = "No speech detected. Tap Retry Mic and speak clearly."
+                )
+            }
+            return
+        }
+
+        val app = application as? MnemoApplication
+        val corrector = app?.container?.contextualSpeechCorrector
+        val vocabBuilder = app?.container?.contextualVocabularyBuilder
+        if (corrector == null || vocabBuilder == null) {
+            submitQuery(VoiceManager.normalizeSpokenTranscript(rawClean), speakResponse = true)
+            return
+        }
+
+        val accountId = app.container.activeSpeechAccountId()
+        val vocab = vocabBuilder.getSnapshot(accountId = accountId)
+        val correction = corrector.correct(rawClean, vocab, alternatives)
+        when (correction.decision) {
+            CorrectionDecisionKind.AUTO_APPLIED -> {
+                _uiState.update {
+                    it.copy(
+                        partialTranscript = "",
+                        correctedTranscriptPreview = "\"${correction.rawTranscript}\" -> \"${correction.correctedTranscript}\"",
+                        pendingCorrectionPrompt = null
+                    )
+                }
+                submitQuery(correction.correctedTranscript, speakResponse = true)
+            }
+            CorrectionDecisionKind.NEEDS_CONFIRMATION -> {
+                val cand = correction.selectedCandidate
+                val alias = correction.extractedEntity
+                val rewritten = if (cand != null && !alias.isNullOrBlank()) {
+                    val escaped = Regex.escape(alias)
+                    correction.correctedTranscript.replaceFirst(Regex("(?i)\\b$escaped\\b"), cand.targetLabel)
+                } else {
+                    correction.correctedTranscript
+                }
+                _uiState.update {
+                    it.copy(
+                        partialTranscript = "",
+                        correctedTranscriptPreview = "Heard \"${correction.rawTranscript}\"",
+                        pendingCorrectionPrompt = correction.confirmationPrompt,
+                        pendingCorrectionAlias = alias,
+                        pendingCorrectionTarget = cand?.targetLabel,
+                        pendingCorrectionTargetId = cand?.targetId,
+                        pendingCorrectionPhone = cand?.phoneNumber,
+                        pendingCorrectionContextType = cand?.contextType ?: RelationshipMapping.CONTEXT_CONTACT,
+                        pendingCorrectionRawQuery = correction.rawTranscript,
+                        pendingCorrectionRewrittenQuery = rewritten
+                    )
+                }
+                val voiceManager = app.container.voiceManager
+                val prompt = correction.confirmationPrompt
+                if (!prompt.isNullOrBlank()) {
+                    voiceSpeakJob?.cancel()
+                    voiceSpeakJob = serviceScope.launch {
+                        runCatching { voiceManager.speak(prompt) }
+                    }
+                }
+            }
+            CorrectionDecisionKind.UNCHANGED -> {
+                val normalized = VoiceManager.normalizeSpokenTranscript(correction.correctedTranscript)
+                _uiState.update {
+                    it.copy(
+                        partialTranscript = "",
+                        correctedTranscriptPreview = if (!normalized.equals(rawClean, ignoreCase = true)) {
+                            "\"$rawClean\" -> \"$normalized\""
+                        } else null,
+                        pendingCorrectionPrompt = null
+                    )
+                }
+                submitQuery(normalized, speakResponse = true)
+            }
+        }
+    }
+
+    private fun confirmFloatingCorrection() {
+        val state = _uiState.value
+        val rewritten = state.pendingCorrectionRewrittenQuery ?: state.pendingCorrectionRawQuery ?: return
+        val alias = state.pendingCorrectionAlias
+        val target = state.pendingCorrectionTarget
+        val targetId = state.pendingCorrectionTargetId ?: ""
+        val phone = state.pendingCorrectionPhone
+        val contextType = state.pendingCorrectionContextType
+        val raw = state.pendingCorrectionRawQuery
+
+        val app = application as? MnemoApplication
+        serviceScope.launch {
+            if (!alias.isNullOrBlank() && !target.isNullOrBlank() && app != null) {
+                runCatching {
+                    app.container.relationshipMappingRepository.upsertRelationship(
+                        RelationshipMapping(
+                            alias = alias,
+                            contactId = targetId,
+                            contactName = target,
+                            phoneNumber = phone,
+                            confirmedByUser = true,
+                            accountId = app.container.activeSpeechAccountId(),
+                            contextType = contextType
+                        )
+                    )
+                    app.container.contextualVocabularyBuilder.invalidateAliases()
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    pendingCorrectionPrompt = null,
+                    correctedTranscriptPreview = if (!raw.isNullOrBlank()) "\"$raw\" -> \"$rewritten\"" else null
+                )
+            }
+            submitQuery(rewritten, speakResponse = true)
+        }
+    }
+
+    private fun rejectFloatingCorrection() {
+        val raw = _uiState.value.pendingCorrectionRawQuery ?: return
+        _uiState.update {
+            it.copy(
+                pendingCorrectionPrompt = null,
+                correctedTranscriptPreview = null
+            )
+        }
+        submitQuery(raw, speakResponse = true)
     }
 
     private fun stopActiveSpeaking() {
@@ -555,6 +818,13 @@ class MnemoFloatingService : Service() {
         voiceListenJob = null
         voiceSpeakJob?.cancel()
         voiceSpeakJob = null
+        _uiState.update {
+            it.copy(
+                partialTranscript = "",
+                audioLevel = 0f,
+                pendingCorrectionPrompt = null
+            )
+        }
         val vm = (application as? MnemoApplication)?.container?.voiceManager ?: return
         kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
             try {

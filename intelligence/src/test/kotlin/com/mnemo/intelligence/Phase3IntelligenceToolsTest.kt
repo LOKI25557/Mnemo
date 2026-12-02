@@ -11,12 +11,14 @@ import com.mnemo.core.model.connector.EmailSearchQuery
 import com.mnemo.core.model.connector.GmailSetupStatus
 import com.mnemo.core.model.connector.MediaAlbumSummary
 import com.mnemo.core.model.connector.MediaConnector
+import com.mnemo.core.model.connector.NotificationsConnector
 import com.mnemo.core.model.privacy.SensitivityLevel
 import com.mnemo.intelligence.context.RelativeDateParser
 import com.mnemo.intelligence.intent.RuleBasedCommandParser
 import com.mnemo.intelligence.tools.CreateCalendarEventTool
 import com.mnemo.intelligence.tools.FindPhotosTool
 import com.mnemo.intelligence.tools.SearchEmailsTool
+import com.mnemo.intelligence.tools.SearchMessagesTool
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -151,5 +153,51 @@ class Phase3IntelligenceToolsTest {
         assertTrue(res.isSuccess)
         assertEquals(1, res.data.size)
         assertTrue(res.data.first().sourceUri.startsWith("content://"))
+    }
+
+    @Test
+    fun summarizeTodaysMessagesSummarizesPresentMessagesAndPrivateVault() = runTest {
+        val now = System.currentTimeMillis()
+        val fakeNotifications = object : NotificationsConnector {
+            override suspend fun hasPermission() = true
+            override suspend fun getRecentMessages(limit: Int) = listOf(
+                MemoryItem(
+                    id = "msg_today_1",
+                    sourceType = DataSourceType.MESSAGE,
+                    title = "WhatsApp: Rahul",
+                    content = "Standup moved to 4 PM today.",
+                    personName = "Rahul",
+                    timestamp = now - 5_000L
+                )
+            )
+            override suspend fun searchMessages(query: String) = getRecentMessages(10)
+        }
+        val tool = SearchMessagesTool(
+            notificationsConnector = fakeNotifications,
+            privateMessagesProvider = {
+                listOf(
+                    MemoryItem(
+                        id = "vault_today_2",
+                        sourceType = DataSourceType.MESSAGE,
+                        title = "SMS: Mom",
+                        content = "Pick up groceries on your way home.",
+                        personName = "Mom",
+                        timestamp = now - 10_000L
+                    )
+                )
+            }
+        )
+        val res = tool.execute(
+            mapOf(
+                "query" to "",
+                "rawQuery" to "summarize today's messages"
+            )
+        )
+        assertTrue(res.isSuccess)
+        assertEquals(2, res.data.size)
+        assertTrue(res.message.contains("Today's Messages Summary"))
+        assertTrue(res.message.contains("Rahul"))
+        assertTrue(res.message.contains("Standup moved to 4 PM"))
+        assertTrue(res.message.contains("Mom"))
     }
 }

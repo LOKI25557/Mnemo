@@ -71,6 +71,7 @@ class MnemoPrivacyShield(
         "credited",
         "salary",
         "payslip",
+        "paystub",
         "tax return",
         "aadhaar",
         "pan card",
@@ -84,7 +85,21 @@ class MnemoPrivacyShield(
         "lab report",
         "insurance policy",
         "ssn",
-        "social security"
+        "social security",
+        "exam paper",
+        "question paper",
+        "answer key",
+        "grade report",
+        "marksheet",
+        "non-disclosure",
+        "trade secret",
+        "home address",
+        "residential address"
+    )
+
+    private val gpsOrAddressRegex = Regex(
+        """\b(?:lat(?:itude)?|lon(?:g|gitude)?)\s*[:=]\s*-?\d+\.\d+|\b(?:flat\s*(?:no\.?)?|apt\.?|apartment|street|road|cross|main|sector|phase|block|pin\s*code|pincode|zip\s*code)\b.{0,40}\b\d{5,6}\b""",
+        RegexOption.IGNORE_CASE
     )
 
     private val panPattern = Regex("""\b[A-Z]{5}\d{4}[A-Z]\b""")
@@ -131,6 +146,19 @@ class MnemoPrivacyShield(
         isApprovedForCloud: Boolean
     ): PrivacyEvaluationResult {
         val combined = "$title\n$text".trim()
+        if (combined.isBlank()) {
+            return PrivacyEvaluationResult(
+                sensitivityLevel = SensitivityLevel.UNKNOWN,
+                action = PrivacyAction.STORE_TEMPORARY_LOCAL,
+                reasons = listOf("Empty or uninspectable content failed classification (deny-by-default)"),
+                matchedSignals = setOf(ClassificationSignal.CONTEXTUAL),
+                containsCriticalSecret = false,
+                allowExternalAi = false,
+                allowCloudArchive = false,
+                redactedPreview = "[unclassified]",
+                classificationConfidence = 0.0f
+            )
+        }
         val lower = combined.lowercase(Locale.ROOT)
         val reasons = mutableListOf<String>()
         val signals = mutableSetOf<ClassificationSignal>()
@@ -214,9 +242,9 @@ class MnemoPrivacyShield(
 
         // Personal contact/phone/email inside ordinary user notes, files, or messages stays non-cloud local
         // unless flagged confidential; genuine confidential sources/data still go strictly to Private Vault.
-        if (!isConfidential && (emailRegex.containsMatchIn(combined) || phoneRegex.containsMatchIn(combined))) {
+        if (!isConfidential && (emailRegex.containsMatchIn(combined) || phoneRegex.containsMatchIn(combined) || gpsOrAddressRegex.containsMatchIn(combined))) {
             signals += ClassificationSignal.CONTEXTUAL
-            reasons += "Contains personal phone number or email address (local-only, never cloud)"
+            reasons += "Contains personal phone, email, address, or location details (local-only, never cloud)"
             val targetAction = if (sourceType == DataSourceType.FILE || sourceType == DataSourceType.MESSAGE) {
                 PrivacyAction.STORE_TEMPORARY_LOCAL
             } else {

@@ -65,25 +65,33 @@ android {
             buildConfigField("String", "ELEVENLABS_PROXY_URL", "\"\"")
             buildConfigField("String", "ELEVENLABS_PROXY_TOKEN", "\"\"")
             buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"\"")
+            buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"\"")
+            buildConfigField("String", "CLOUDFLARE_WORKER_URL", "\"\"")
         }
         create("hybrid") {
             dimension = "mode"
             applicationIdSuffix = ".hybrid"
             buildConfigField("boolean", "IS_HYBRID_FLAVOR", "true")
-            buildConfigField("String", "ELEVENLABS_API_KEY", quoteForBuildConfig(rootDotEnv["ELEVENLABS_API_KEY"]))
-            buildConfigField(
-                "String",
-                "ELEVENLABS_AGENT_ID",
-                quoteForBuildConfig(rootDotEnv["ELEVENLABS_AGENT_ID"]?.ifBlank { null } ?: "agent_2701m8r6p4gae8xa1ksabq0nnktd")
-            )
+            // Never bake ElevenLabs API keys or proxy bearer tokens into APKs; optional user runtime config only.
+            buildConfigField("String", "ELEVENLABS_API_KEY", "\"\"")
+            buildConfigField("String", "ELEVENLABS_AGENT_ID", "\"\"")
             buildConfigField(
                 "String",
                 "ELEVENLABS_VOICE_ID",
                 quoteForBuildConfig(rootDotEnv["ELEVENLABS_VOICE_ID"]?.ifBlank { null } ?: "cjVigY5qzO86Huf0OWal")
             )
             buildConfigField("String", "ELEVENLABS_PROXY_URL", quoteForBuildConfig(rootDotEnv["ELEVENLABS_PROXY_URL"]))
-            buildConfigField("String", "ELEVENLABS_PROXY_TOKEN", quoteForBuildConfig(rootDotEnv["ELEVENLABS_PROXY_TOKEN"]))
+            buildConfigField("String", "ELEVENLABS_PROXY_TOKEN", "\"\"")
             buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", quoteForBuildConfig(rootDotEnv["GOOGLE_OAUTH_CLIENT_ID"]))
+            buildConfigField(
+                "String",
+                "GOOGLE_WEB_CLIENT_ID",
+                quoteForBuildConfig(
+                    rootDotEnv["GOOGLE_WEB_CLIENT_ID"]?.ifBlank { null }
+                        ?: rootDotEnv["GOOGLE_OAUTH_CLIENT_ID"]
+                )
+            )
+            buildConfigField("String", "CLOUDFLARE_WORKER_URL", quoteForBuildConfig(rootDotEnv["CLOUDFLARE_WORKER_URL"]))
         }
     }
 
@@ -182,8 +190,9 @@ dependencies {
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
 
-    // ElevenLabs Conversational AI SDK (strictly hybrid flavor only; excluded from offline APK)
+    // ElevenLabs Conversational AI & Play Services Auth (strictly hybrid flavor only; excluded from offline APK)
     "hybridImplementation"(libs.elevenlabs.android)
+    "hybridImplementation"(libs.play.services.auth)
 
     // Tooling & Tests
     debugImplementation(libs.androidx.compose.ui.tooling)

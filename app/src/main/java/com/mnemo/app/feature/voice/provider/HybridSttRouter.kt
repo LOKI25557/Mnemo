@@ -21,17 +21,25 @@ class HybridSttRouter(
     private val consentManager: VoiceConsentManager,
     private val networkMonitor: NetworkAvailabilityMonitor,
     private val privacyGateway: VoicePrivacyGateway = VoicePrivacyGateway(),
-    private val isHybridFlavor: Boolean = false
+    private val isHybridFlavor: Boolean = false,
+    private val platformRecognizer: SpeechRecognizer? = null
 ) : SpeechRecognizer {
 
     override fun isAvailable(): Boolean =
-        offlineRecognizer.isAvailable() || (isHybridFlavor && cloudRecognizer?.isAvailable() == true)
+        offlineRecognizer.isAvailable() ||
+            (isHybridFlavor && (cloudRecognizer?.isAvailable() == true || platformRecognizer?.isAvailable() == true))
+
+    fun isCloudSttRejected(): Boolean {
+        val method = cloudRecognizer?.javaClass?.methods?.firstOrNull { it.name == "isCloudPermissionDenied" }
+        return (runCatching { method?.invoke(cloudRecognizer) as? Boolean }.getOrNull()) == true
+    }
 
     fun startListeningEvents(): Flow<SpeechTranscriptEvent> {
         val prefs = consentManager.state.value
+        val online = networkMonitor.isNetworkAvailable()
         val decision = privacyGateway.evaluateForCloudStt(
             preferences = prefs,
-            isNetworkAvailable = networkMonitor.isNetworkAvailable(),
+            isNetworkAvailable = online,
             isHybridFlavor = isHybridFlavor
         )
 
@@ -46,12 +54,11 @@ class HybridSttRouter(
                         }
                     }
                     if (!emitted) {
-                        emitAll(offlineEventsFlow())
+                        emitAll(hybridOrOfflineFallbackFlow(prefs.voiceMode, online))
                     }
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Exception) {
-                    // Recover captured PCM immediately via offline Vosk before starting a new stream
                     val pcmMethod = cloudRecognizer.javaClass.methods.firstOrNull { it.name == "consumeLastCapturedPcm" }
                     val capturedPcm = runCatching { pcmMethod?.invoke(cloudRecognizer) as? ByteArray }.getOrNull()
                     if (capturedPcm != null && offlineRecognizer is VoskSpeechRecognizer) {
@@ -63,12 +70,12 @@ class HybridSttRouter(
                         }
                     }
                     if (!emitted) {
-                        emitAll(offlineEventsFlow())
+                        emitAll(hybridOrOfflineFallbackFlow(prefs.voiceMode, online))
                     }
                 }
             }
         }
-        return offlineEventsFlow()
+        return hybridOrOfflineFallbackFlow(prefs.voiceMode, online)
     }
 
     override fun startListening(): Flow<String> = startListeningEvents().map { it.text }
@@ -76,6 +83,9 @@ class HybridSttRouter(
     fun requestFinishAndFlush() {
         runCatching {
             cloudRecognizer?.javaClass?.methods?.firstOrNull { it.name == "requestFinishAndFlush" }?.invoke(cloudRecognizer)
+        }
+        runCatching {
+            platformRecognizer?.javaClass?.methods?.firstOrNull { it.name == "requestFinishAndFlush" }?.invoke(platformRecognizer)
         }
         if (offlineRecognizer is VoskSpeechRecognizer) {
             offlineRecognizer.requestFinishAndFlush()
@@ -87,8 +97,43 @@ class HybridSttRouter(
             cloudRecognizer?.stopListening()
         } catch (_: Exception) {}
         try {
+            platformRecognizer?.stopListening()
+        } catch (_: Exception) {}
+        try {
             offlineRecognizer.stopListening()
         } catch (_: Exception) {}
+    }
+
+    private fun hybridOrOfflineFallbackFlow(mode: VoiceMode, isOnline: Boolean): Flow<SpeechTranscriptEvent> {
+        val plat = platformRecognizer
+        if (isHybridFlavor && mode != VoiceMode.PRIVATE_OFFLINE && isOnline && plat != null && plat.isAvailable()) {
+            return flow {
+                var emitted = false
+                try {
+                    platformEventsFlow(plat).collect { ev ->
+                        if (ev.text.isNotBlank()) emitted = true
+                        emit(ev)
+                    }
+                    if (!emitted) {
+                        emitAll(offlineEventsFlow())
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    if (!emitted) {
+                        emitAll(offlineEventsFlow())
+                    }
+                }
+            }
+        }
+        return offlineEventsFlow()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun platformEventsFlow(plat: SpeechRecognizer): Flow<SpeechTranscriptEvent> {
+        val method = plat.javaClass.methods.firstOrNull { it.name == "startListeningEvents" }
+        val customFlow = runCatching { method?.invoke(plat) as? Flow<SpeechTranscriptEvent> }.getOrNull()
+        return customFlow ?: plat.startListening().map { SpeechTranscriptEvent(it, isFinal = true) }
     }
 
     private fun offlineEventsFlow(): Flow<SpeechTranscriptEvent> =

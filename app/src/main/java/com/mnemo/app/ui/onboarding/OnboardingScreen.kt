@@ -51,7 +51,8 @@ import com.mnemo.app.ui.theme.VioletPrimary
 fun OnboardingScreen(
     onContinueOffline: () -> Unit,
     onConfigureVoiceAndSources: () -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    onContinueHybrid: () -> Unit = onConfigureVoiceAndSources
 ) {
     Box(
         modifier = Modifier
@@ -132,11 +133,15 @@ fun OnboardingScreen(
                 OnboardingPillarCard(
                     icon = Icons.Default.GraphicEq,
                     title = if (BuildConfig.IS_HYBRID_FLAVOR) {
-                        "Offline Vosk + Optional ElevenLabs"
+                        "Choose Hybrid (ElevenLabs) or Offline"
                     } else {
                         "100% Offline Voice & Zero Internet"
                     },
-                    description = "Permissions are requested only when you choose to enable a feature."
+                    description = if (BuildConfig.IS_HYBRID_FLAVOR) {
+                        "Hybrid connects your selected ElevenLabs voice assistant & Gmail with automatic offline fallback."
+                    } else {
+                        "Permissions are requested only when you choose to enable a feature."
+                    }
                 )
             }
 
@@ -144,31 +149,62 @@ fun OnboardingScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(
-                    onClick = onContinueOffline,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VioletHero,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = "Continue Private & Offline",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                if (BuildConfig.IS_HYBRID_FLAVOR) {
+                    Button(
+                        onClick = onContinueHybrid,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VioletHero,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            text = "Start in Hybrid Mode (ElevenLabs)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onContinueOffline,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, ObsidianBorder)
+                    ) {
+                        Text(
+                            text = "Continue Private & Offline",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onContinueOffline,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VioletHero,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            text = "Continue Private & Offline",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
-                OutlinedButton(
+                TextButton(
                     onClick = onConfigureVoiceAndSources,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, ObsidianBorder)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "Configure Sources & Voice Mode",

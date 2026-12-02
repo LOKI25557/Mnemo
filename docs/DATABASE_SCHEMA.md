@@ -231,3 +231,11 @@ Recovery **never** overwrites or deletes the only valid copy of the database.
 - **`mnemo_private_vault.db` (`PrivateVaultDatabase`)**:
   - Independent SQLCipher 4.6.1 database stored strictly inside app-private storage, unlocked with an independent Android Keystore key alias (`PRIVATE_VAULT_KEY_ALIAS`) and passphrase envelope (`mnemo_private_vault_passphrase.bin`).
   - Stores confidential conversations, medical/financial items, personal contacts/emails, and user-marked private records (`PrivateVaultRecord`). Architecturally lacks cloud sync fields and is excluded from cloud backup (`data_extraction_rules.xml`).
+
+---
+
+## 8. Schema v4–v6 Upgrades (`archive_metadata` & `telemetry_events`)
+
+- **Room v4 (`MIGRATION_3_4`)**: Adds `account_id`, `context_type`, and `usage_count` to `relationship_mappings` so learned voice corrections stay account-isolated inside local SQLCipher storage.
+- **Room v5 (`MIGRATION_4_5`)**: Adds `archive_metadata` (`ArchiveMetadataEntity`) indexing Cloudflare Workers + D1 archive keys (`d1://mnemo-metadata/{ownerId}/{memoryId}`), ciphertext sizes/SHA-256 checksums, `local_payload_pruned` state, reclaimed local bytes, and compact local-only search cues (`title_preview`, `keywords_summary`).
+- **Room v6 (`MIGRATION_5_6`)**: Adds `telemetry_events` (`TelemetryEventEntity`) storing anonymous offline-first operational metrics (`event_id`, `device_id`, `session_id`, `operation_name`, `event_type`, monotonic `duration_ms`, `http_status`, `error_category`, `network_status`, `uploaded`) queued inside SQLCipher until flushed to Cloudflare D1 (`/api/telemetry/events`).

@@ -99,7 +99,11 @@ fun FloatingAssistantOverlay(
     onQueryChange: (String) -> Unit,
     onSendQuery: (String) -> Unit,
     onVoiceClick: () -> Unit = {},
-    onStopSpeakingClick: () -> Unit = {}
+    onStopSpeakingClick: () -> Unit = {},
+    onRetryVoiceClick: () -> Unit = {},
+    onCancelVoiceClick: () -> Unit = {},
+    onConfirmCorrectionClick: () -> Unit = {},
+    onRejectCorrectionClick: () -> Unit = {}
 ) {
     MnemoTheme(darkTheme = false) {
         if (!uiState.isExpanded) {
@@ -112,7 +116,11 @@ fun FloatingAssistantOverlay(
                 onQueryChange = onQueryChange,
                 onSendQuery = onSendQuery,
                 onVoiceClick = onVoiceClick,
-                onStopSpeakingClick = onStopSpeakingClick
+                onStopSpeakingClick = onStopSpeakingClick,
+                onRetryVoiceClick = onRetryVoiceClick,
+                onCancelVoiceClick = onCancelVoiceClick,
+                onConfirmCorrectionClick = onConfirmCorrectionClick,
+                onRejectCorrectionClick = onRejectCorrectionClick
             )
         }
     }
@@ -167,7 +175,11 @@ fun ExpandedAssistantPanel(
     onSendQuery: (String) -> Unit,
     modifier: Modifier = Modifier,
     onVoiceClick: () -> Unit = {},
-    onStopSpeakingClick: () -> Unit = {}
+    onStopSpeakingClick: () -> Unit = {},
+    onRetryVoiceClick: () -> Unit = {},
+    onCancelVoiceClick: () -> Unit = {},
+    onConfirmCorrectionClick: () -> Unit = {},
+    onRejectCorrectionClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
@@ -221,13 +233,13 @@ fun ExpandedAssistantPanel(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(Emerald500)
+                                    .background(if (uiState.isCloudVoiceActive) Indigo500 else Emerald500)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Offline • On-Device",
+                                text = uiState.voiceModeLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Emerald500
+                                color = if (uiState.isCloudVoiceActive) Indigo500 else Emerald500
                             )
                         }
                     }
@@ -306,19 +318,89 @@ fun ExpandedAssistantPanel(
                                     strokeWidth = 2.4.dp
                                 )
                                 val waveStatus = when {
+                                    uiState.modelLoadState == com.mnemo.app.feature.voice.stt.VoskModelLoader.ModelLoadState.EXTRACTING ->
+                                        "Loading offline model..."
                                     uiState.partialTranscript.isNotBlank() -> uiState.partialTranscript
-                                    uiState.isListening -> "Listening"
+                                    uiState.isListening -> "Listening (${uiState.modelProfileLabel})"
                                     uiState.isLoading -> "Searching your memory"
                                     uiState.isSpeaking -> "Speaking"
                                     else -> ""
                                 }
-                                if (waveStatus.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
                                         text = waveStatus,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    if (uiState.isListening) {
+                                        androidx.compose.material3.TextButton(onClick = onCancelVoiceClick) {
+                                            Text("Cancel", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        androidx.compose.material3.TextButton(onClick = onVoiceClick) {
+                                            Text("Done", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    uiState.correctedTranscriptPreview?.takeIf { it.isNotBlank() }?.let { preview ->
+                        Text(
+                            text = preview,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Indigo500,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+
+                    uiState.pendingCorrectionPrompt?.let { prompt ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Indigo500.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, Indigo500.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = prompt,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Confirm to remember this phrase locally inside encrypted storage.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = onConfirmCorrectionClick,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Indigo500)
+                                    ) {
+                                        Text(
+                                            text = "Yes, ${uiState.pendingCorrectionTarget ?: "Confirm"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = onRejectCorrectionClick,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Keep Raw", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }
@@ -332,12 +414,23 @@ fun ExpandedAssistantPanel(
                                 .fillMaxWidth()
                                 .padding(bottom = 8.dp)
                         ) {
-                            Text(
-                                text = hint,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = hint,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (!uiState.isPermissionMissing && !uiState.isListening) {
+                                    androidx.compose.material3.TextButton(onClick = onRetryVoiceClick) {
+                                        Text("Retry", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
                         }
                     }
 

@@ -153,6 +153,33 @@ class RuleBasedCommandParserTest {
 
         val recentCalls = parser.parse("recent call history")
         assertEquals(AssistantIntent.SHOW_CALL_HISTORY, recentCalls.intent)
+
+        val fetchGmail = parser.parse("fetch gmail messages")
+        assertEquals(AssistantIntent.FIND_EMAILS, fetchGmail.intent)
+        assertEquals("", fetchGmail.arguments["query"])
+
+        val summarizeTodayMessages = parser.parse("summarize today's messages")
+        assertEquals(AssistantIntent.SEARCH_MESSAGES, summarizeTodayMessages.intent)
+        assertEquals("", summarizeTodayMessages.arguments["query"])
+        assertEquals("summarize today's messages", summarizeTodayMessages.arguments["rawQuery"])
+
+        val summarizeDay = parser.parse("summarize today")
+        assertEquals(AssistantIntent.SUMMARIZE_TODAY, summarizeDay.intent)
+
+        val politeOpen = parser.parse("please open youtube app")
+        assertEquals(AssistantIntent.OPEN_APPLICATION, politeOpen.intent)
+        assertEquals("youtube", politeOpen.arguments["appName"])
+
+        val openWhatsapp = parser.parse("Open WhatsApp")
+        assertEquals(AssistantIntent.OPEN_APPLICATION, openWhatsapp.intent)
+        assertEquals("whatsapp", openWhatsapp.arguments["appName"])
+
+        val openGmail = parser.parse("Open Gmail")
+        assertEquals(AssistantIntent.OPEN_APPLICATION, openGmail.intent)
+        assertEquals("gmail", openGmail.arguments["appName"])
+
+        val numberOfSplit = parser.parse("number of do the ded")
+        assertEquals(AssistantIntent.FIND_CONTACT, numberOfSplit.intent)
     }
 
     @Test

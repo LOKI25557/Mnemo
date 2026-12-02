@@ -72,6 +72,9 @@ class VoiceManager(
     private val _finalTranscript = MutableStateFlow("")
     val finalTranscript: StateFlow<String> = _finalTranscript.asStateFlow()
 
+    private val _latestAlternatives = MutableStateFlow<List<String>>(emptyList())
+    val latestAlternatives: StateFlow<List<String>> = _latestAlternatives.asStateFlow()
+
     val modelLoadState: StateFlow<VoskModelLoader.ModelLoadState> = modelLoader.loadState
     val extractionProgress: StateFlow<Float> = modelLoader.extractionProgress
 
@@ -102,12 +105,17 @@ class VoiceManager(
      * Starts voice capture emitting [SpeechTranscriptEvent] with partial vs final distinction.
      */
     suspend fun startListeningEvents(): Flow<SpeechTranscriptEvent> = coordinationMutex.withLock {
+        val wasSpeaking = _voiceState.value == VoiceState.SPEAKING
         speaker.stop()
         recognizer.stopListening()
+        if (wasSpeaking) {
+            kotlinx.coroutines.delay(120L)
+        }
 
         _errorMessage.value = null
         _partialTranscript.value = ""
         _finalTranscript.value = ""
+        _latestAlternatives.value = emptyList()
         _voiceState.value = VoiceState.LISTENING
 
         val eventFlow: Flow<SpeechTranscriptEvent> = when (recognizer) {
@@ -118,12 +126,26 @@ class VoiceManager(
             }
         }
 
-        eventFlow
+        var listenWallMs = System.currentTimeMillis()
+        var listenNanos = System.nanoTime()
+        return eventFlow
             .onStart {
+                listenWallMs = System.currentTimeMillis()
+                listenNanos = System.nanoTime()
                 _voiceState.value = VoiceState.LISTENING
+                com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+                    operationName = "VOICE_LISTEN_START",
+                    eventType = com.mnemo.core.model.telemetry.TelemetryEventType.LOCAL_OPERATION,
+                    startedAtWallMs = listenWallMs,
+                    startedNanos = listenNanos,
+                    success = true
+                )
             }
             .onEach { event ->
                 _voiceState.value = VoiceState.PROCESSING
+                if (event.alternatives.isNotEmpty()) {
+                    _latestAlternatives.value = (_latestAlternatives.value + event.alternatives).distinct()
+                }
                 if (event.isFinal) {
                     val accumulated = buildString {
                         if (_finalTranscript.value.isNotBlank()) {
@@ -155,10 +177,29 @@ class VoiceManager(
                 }
                 _voiceState.value = VoiceState.ERROR
                 _errorMessage.value = exception.message ?: "Voice recognition failed."
+                com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+                    operationName = "SPEECH_RECOGNITION",
+                    eventType = com.mnemo.core.model.telemetry.TelemetryEventType.LOCAL_OPERATION,
+                    startedAtWallMs = listenWallMs,
+                    startedNanos = listenNanos,
+                    success = false,
+                    errorCategory = exception.javaClass.simpleName
+                )
                 throw exception
             }
             .onCompletion { cause ->
                 audioLevelMeter.reset()
+                if (cause == null) {
+                    val hasTranscript = (_finalTranscript.value.isNotBlank() || _partialTranscript.value.isNotBlank())
+                    com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+                        operationName = "SPEECH_RECOGNITION",
+                        eventType = com.mnemo.core.model.telemetry.TelemetryEventType.LOCAL_OPERATION,
+                        startedAtWallMs = listenWallMs,
+                        startedNanos = listenNanos,
+                        success = hasTranscript,
+                        errorCategory = if (hasTranscript) "NONE" else "NO_SPEECH"
+                    )
+                }
                 if (cause == null && (_voiceState.value == VoiceState.LISTENING || _voiceState.value == VoiceState.PROCESSING)) {
                     _voiceState.value = VoiceState.IDLE
                 }
@@ -331,10 +372,12 @@ class VoiceManager(
             var q = raw.trim().replace(Regex("\\s+"), " ")
             if (q.isEmpty()) return ""
             q = q.replace(Regex("^(?:hey|ok|okay)\\s+mnemo\\b[:,]?\\s*", RegexOption.IGNORE_CASE), "")
-            q = q.replace(Regex("^(?:called|cold|col|carl|all)\\s+([A-Za-z])", RegexOption.IGNORE_CASE)) { m ->
+            q = q.replace(Regex("^(?:called|cold|col|carl)\\s+([A-Za-z])", RegexOption.IGNORE_CASE)) { m ->
                 "call ${m.groupValues[1]}"
             }
             q = q.replace(Regex("\\bcall\\s+ma['’]?am\\b", RegexOption.IGNORE_CASE), "call mom")
+            q = q.replace(Regex("\\bcall\\s+(?:comments?\\s+)?(?:dad\\s+)?call\\s+dead\\b", RegexOption.IGNORE_CASE), "call dad")
+            q = q.replace(Regex("\\bcall\\s+dead\\b", RegexOption.IGNORE_CASE), "call dad")
             q = q.replace(Regex("\\bdad\\s+do\\b|\\bdadoo\\b", RegexOption.IGNORE_CASE), "dadu")
             q = q.replace(Regex("\\brecent\\s+call\\b", RegexOption.IGNORE_CASE), "recent calls")
             return q.trim()

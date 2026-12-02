@@ -27,7 +27,15 @@ class MnemoViewModelFactory(
                     hybridSpeechRouter = container.hybridSpeechRouter,
                     conversationalAgentBridge = container.conversationalAgentBridge,
                     memoryIngestionPipeline = container.memoryIngestionPipeline,
-                    privacyShield = container.privacyShield
+                    privacyShield = container.privacyShield,
+                    networkAvailabilityMonitor = container.networkAvailabilityMonitor,
+                    contextualSpeechCorrector = container.contextualSpeechCorrector,
+                    contextualVocabularyBuilder = container.contextualVocabularyBuilder,
+                    relationshipMappingRepository = container.relationshipMappingRepository,
+                    activeAccountIdProvider = { container.activeSpeechAccountId() },
+                    appPreferencesManager = container.appPreferencesManager,
+                    onlineAssistantFlow = container.isOnlineAssistantEnabled,
+                    onToggleOnlineAssistant = container::setOnlineAssistantMode
                 ) as T
             }
             modelClass.isAssignableFrom(MemoriesViewModel::class.java) -> {
@@ -44,7 +52,9 @@ class MnemoViewModelFactory(
                     privacyShield = container.privacyShield,
                     notificationsConnector = container.notificationsConnector,
                     callLogConnector = container.callLogConnector,
-                    mediaConnector = container.mediaConnector
+                    mediaConnector = container.mediaConnector,
+                    cloudArchiveBridge = container.cloudArchiveBridge,
+                    appPreferencesManager = container.appPreferencesManager
                 ) as T
             }
             modelClass.isAssignableFrom(HomeViewModel::class.java) -> {
@@ -59,7 +69,10 @@ class MnemoViewModelFactory(
                     voiceConsentManager = container.voiceConsentManager,
                     privateVaultRepository = container.privateVaultRepository,
                     vaultLockManager = container.vaultLockManager,
-                    voiceManager = container.voiceManager
+                    voiceManager = container.voiceManager,
+                    appPreferencesManager = container.appPreferencesManager,
+                    onlineAssistantFlow = container.isOnlineAssistantEnabled,
+                    onToggleOnlineAssistant = container::setOnlineAssistantMode
                 ) as T
             }
             modelClass.isAssignableFrom(ActivityViewModel::class.java) -> {
@@ -73,6 +86,7 @@ class MnemoViewModelFactory(
                 DataSourcesViewModel(
                     connectorManager = container.connectorManager,
                     emailConnector = container.emailConnector,
+                    memoryIngestionPipeline = container.memoryIngestionPipeline,
                     gmailClientIdLoader = {
                         FlavorEmailConnectorFactory.getGmailClientId(container.emailConnector)
                     },
@@ -81,6 +95,25 @@ class MnemoViewModelFactory(
                     },
                     gmailAuthIntentBuilder = {
                         FlavorEmailConnectorFactory.buildGmailSignInIntent(container.emailConnector)
+                    },
+                    nativeGmailStarter = { activity, onSender, onAuth, onFallback, onErr ->
+                        FlavorEmailConnectorFactory.startNativeGmailSignIn(
+                            container.emailConnector,
+                            activity,
+                            onSender,
+                            onAuth,
+                            onFallback,
+                            onErr
+                        )
+                    },
+                    nativeGmailResultHandler = { activity, data, onAuth, onErr ->
+                        FlavorEmailConnectorFactory.handleNativeGmailSignInResult(
+                            container.emailConnector,
+                            activity,
+                            data,
+                            onAuth,
+                            onErr
+                        )
                     }
                 ) as T
             }
@@ -97,7 +130,9 @@ class MnemoViewModelFactory(
                     appPreferencesManager = container.appPreferencesManager,
                     privateVaultRepository = container.privateVaultRepository,
                     vaultLockManager = container.vaultLockManager,
-                    futureCloudArchiveRepository = container.futureCloudArchiveRepository
+                    futureCloudArchiveRepository = container.futureCloudArchiveRepository,
+                    cloudArchiveBridge = container.cloudArchiveBridge,
+                    cloudSyncScheduler = container.cloudSyncScheduler
                 ) as T
             }
             modelClass.isAssignableFrom(VoiceTestViewModel::class.java) -> {

@@ -78,8 +78,14 @@ class SearchEmailsTool(
         }
 
         if (emails.isEmpty()) {
+            val warning = status.statusDetail.substringAfter("Warning:", "").trim()
+            val message = if (warning.isNotBlank()) {
+                "Could not fetch Gmail messages: $warning"
+            } else {
+                "No Gmail messages matched \"$rawQuery\"."
+            }
             return AssistantResult.success(
-                message = "No Gmail messages matched \"$rawQuery\".",
+                message = message,
                 sources = emptyList()
             )
         }

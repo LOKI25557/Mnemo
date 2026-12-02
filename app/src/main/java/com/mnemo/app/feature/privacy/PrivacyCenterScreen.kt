@@ -1,5 +1,9 @@
 package com.mnemo.app.feature.privacy
 
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -20,9 +26,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -48,7 +57,7 @@ import com.mnemo.app.ui.components.ObsidianCircleIconButton
 import com.mnemo.app.ui.theme.Emerald500
 import com.mnemo.app.ui.theme.Rose500
 import com.mnemo.core.model.DataSourceType
-import androidx.compose.material3.LinearProgressIndicator
+import com.mnemo.core.model.privacy.SyncState
 import com.mnemo.core.security.VaultLockState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,6 +69,18 @@ fun PrivacyCenterScreen(
     onToggleBiometric: (Boolean, FragmentActivity?) -> Unit,
     onSetRetentionDays: (Int) -> Unit,
     onSetFutureCloudSyncIntervalHours: (Int) -> Unit = {},
+    onToggleCloudArchiving: (Boolean) -> Unit = {},
+    onToggleCloudWifiOnly: (Boolean) -> Unit = {},
+    onToggleCloudObservability: (Boolean) -> Unit = {},
+    onToggleStorageOptimizationPrune: (Boolean) -> Unit = {},
+    onUpdateCloudEndpointConfig: (String, String) -> Unit = { _, _ -> },
+    onBuildCloudSignInIntent: (Activity) -> Intent? = { null },
+    onHandleCloudSignInResult: (Intent?) -> Unit = {},
+    onDisconnectCloudAccount: () -> Unit = {},
+    onSyncCloudNow: () -> Unit = {},
+    onRetrieveAndDecryptArchive: (String) -> Unit = {},
+    onDeleteArchivedRecord: (String) -> Unit = {},
+    onClearDecryptedArchivePreview: () -> Unit = {},
     onSetVaultAutoLockTimeout: (Long) -> Unit = {},
     onToggleFlagSecure: (Boolean) -> Unit = {},
     onLockVaultNow: () -> Unit = {},
@@ -70,12 +91,22 @@ fun PrivacyCenterScreen(
     onWipeAllMemory: () -> Unit,
     onClearBanner: () -> Unit,
     onNavigateToDiagnostics: () -> Unit = {},
+    onNavigateToPrivateVault: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val activity = LocalContext.current as? FragmentActivity
     val snackbarHostState = remember { SnackbarHostState() }
     var showWipeStepOne by remember { mutableStateOf(false) }
     var showWipeStepTwo by remember { mutableStateOf(false) }
+    var showCloudConfigEditor by remember { mutableStateOf(false) }
+    var workerUrlInput by remember(uiState.cloudWorkerUrl) { mutableStateOf(uiState.cloudWorkerUrl) }
+    var webClientIdInput by remember(uiState.cloudWebClientId) { mutableStateOf(uiState.cloudWebClientId) }
+
+    val cloudSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        onHandleCloudSignInResult(result.data)
+    }
 
     LaunchedEffect(uiState.userBanner) {
         uiState.userBanner?.let {
@@ -113,11 +144,24 @@ fun PrivacyCenterScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    OutlinedButton(
-                        onClick = onNavigateToDiagnostics,
-                        shape = RoundedCornerShape(999.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Run System & Hardware Diagnostics")
+                        Button(
+                            onClick = onNavigateToPrivateVault,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("View Private Vault", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateToDiagnostics,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Diagnostics", maxLines = 1)
+                        }
                     }
                 }
             }
@@ -184,10 +228,12 @@ fun PrivacyCenterScreen(
                             StorageBarRow("Private Memory Vault DB", metrics.privateVaultDbBytes, metrics.totalMnemoBytes)
                             StorageBarRow("Offline Voice (Vosk)", metrics.voskModelBytes, metrics.totalMnemoBytes)
                             StorageBarRow("App Cache", metrics.cacheBytes, metrics.totalMnemoBytes)
+                            StorageBarRow("Cloudflare D1 Encrypted Archive", metrics.archivedCloudBytes, uiState.cloudStorageUsage.quotaBytes)
                             val freeMb = metrics.availableDeviceStorageBytes / (1024L * 1024L)
                             val totalMb = metrics.totalMnemoBytes / (1024L * 1024L)
+                            val reclaimedKb = metrics.reclaimedLocalBytes / 1024L
                             Text(
-                                text = "Total Mnemo Footprint: ${totalMb} MB · Free Device Storage: ${freeMb} MB · Cloud Approved Pending: ${metrics.cloudEligibleApprovedCount}",
+                                text = "Total Mnemo Footprint: $totalMb MB · Free Disk: $freeMb MB · Reclaimed Local: $reclaimedKb KB · Pending Upload: ${metrics.pendingCloudUploadCount}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (metrics.isLowStorage) Rose500 else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -202,8 +248,10 @@ fun PrivacyCenterScreen(
                 }
             }
 
-            // Future Cloud Archiving Card (Disabled Locally)
+            // Cloudflare Workers + D1 Free-Tier Zero-Plaintext Cloud Archiving Dashboard
             item {
+                val usage = uiState.cloudStorageUsage
+                val acct = uiState.cloudAccountStatus
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -212,29 +260,242 @@ fun PrivacyCenterScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Future Cloud Archiving", fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Cloudflare Workers + D1 Archive", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (acct.isSupportedInBuild) uiState.futureCloudStatusText else "Offline build — zero cloud networking",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (uiState.isCloudArchivingEnabled && acct.isSignedIn) Emerald500 else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (acct.isSupportedInBuild) {
+                                Switch(
+                                    checked = uiState.isCloudArchivingEnabled,
+                                    onCheckedChange = onToggleCloudArchiving,
+                                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
+
                         Text(
-                            text = uiState.futureCloudStatusText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Only explicitly approved Temporary General Memory items will sync once configured. Private Vault records never sync.",
+                            text = "Your private information never leaves this device. Only approved non-sensitive memories become eligible for encrypted cloud archival after the selected retention period.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(6 to "6h", 12 to "12h", 24 to "24h", 48 to "48h").forEach { (hrs, label) ->
-                                FilterChip(
-                                    selected = uiState.futureCloudSyncIntervalHours == hrs,
-                                    onClick = { onSetFutureCloudSyncIntervalHours(hrs) },
-                                    label = { Text("Sync: $label") }
+
+                        if (acct.isSupportedInBuild) {
+                            val quotaMb = (usage.quotaBytes / (1024L * 1024L)).coerceAtLeast(1L)
+                            val usedKb = usage.usedBytes / 1024L
+                            val lastSyncLabel = usage.lastSyncAtMs?.let {
+                                SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(it))
+                            } ?: "Never"
+                            val nextSyncLabel = usage.nextSyncEstimateMs?.let {
+                                SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(it))
+                            } ?: "Every ${uiState.futureCloudSyncIntervalHours}h when enabled"
+
+                            Text(
+                                text = "Account: ${acct.email ?: acct.ownerId ?: "Not signed in"} · Archived: ${usage.archivedCount} ($usedKb KB / $quotaMb MB quota)",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Last Sync: $lastSyncLabel · Next Check: $nextSyncLabel · Waiting Retention: ${uiState.waitingRetentionCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (uiState.lastCloudSyncMessage.isNotBlank()) {
+                                Text(
+                                    text = uiState.lastCloudSyncMessage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
+                            }
+
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(1 to "1h", 6 to "6h", 12 to "12h", 24 to "24h").forEach { (hrs, label) ->
+                                    FilterChip(
+                                        selected = uiState.futureCloudSyncIntervalHours == hrs,
+                                        onClick = { onSetFutureCloudSyncIntervalHours(hrs) },
+                                        label = { Text("Sync: $label") }
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Wi-Fi / Unmetered Only", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                Switch(
+                                    checked = uiState.cloudWifiOnly,
+                                    onCheckedChange = onToggleCloudWifiOnly
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Cloud Observability (Zero-PII Aggregate)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = "Off by default; uploads coarse anonymous aggregate counters only",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.isCloudObservabilityEnabled,
+                                    onCheckedChange = onToggleCloudObservability
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Storage Optimization Cleanup", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = "Off by default; keep local copies even after D1 verification",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.isStorageOptimizationPruneEnabled,
+                                    onCheckedChange = onToggleStorageOptimizationPrune
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = onSyncCloudNow,
+                                    enabled = !uiState.isCloudSyncInProgress,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    if (uiState.isCloudSyncInProgress) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Color.White
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text("Sync Now")
+                                }
+
+                                if (acct.isSignedIn) {
+                                    OutlinedButton(
+                                        onClick = onDisconnectCloudAccount,
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text("Disconnect")
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val act = activity ?: return@OutlinedButton
+                                            val intent = onBuildCloudSignInIntent(act)
+                                            if (intent != null) cloudSignInLauncher.launch(intent)
+                                        },
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text("Sign In w/ Google")
+                                    }
+                                }
+
+                                TextButton(onClick = { showCloudConfigEditor = !showCloudConfigEditor }) {
+                                    Text(if (showCloudConfigEditor) "Hide Endpoint" else "Configure Endpoint")
+                                }
+                            }
+
+                            if (showCloudConfigEditor) {
+                                OutlinedTextField(
+                                    value = workerUrlInput,
+                                    onValueChange = { workerUrlInput = it },
+                                    label = { Text("Cloudflare Worker URL") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = webClientIdInput,
+                                    onValueChange = { webClientIdInput = it },
+                                    label = { Text("Google Web Client ID (Audience)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        onUpdateCloudEndpointConfig(workerUrlInput, webClientIdInput)
+                                        showCloudConfigEditor = false
+                                    },
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text("Save Worker Configuration")
+                                }
+                            }
+
+                            if (uiState.archivedRecords.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text("Archived Cloud Memory Browser (${uiState.archivedRecords.size})", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                                uiState.archivedRecords.take(8).forEach { rec ->
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = rec.titlePreview.ifBlank { rec.memoryId },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = if (rec.localPayloadPruned) "Cloud-Only" else rec.syncState.name,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (rec.syncState == SyncState.SYNCED) Emerald500 else MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            Text(
+                                                text = "Size: ${rec.ciphertextSizeBytes} B · SHA256: ${rec.ciphertextChecksum.take(12)}…",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedButton(onClick = { onRetrieveAndDecryptArchive(rec.memoryId) }) {
+                                                    Text("Retrieve & Decrypt")
+                                                }
+                                                TextButton(onClick = { onDeleteArchivedRecord(rec.memoryId) }) {
+                                                    Text("Delete Remote", color = Rose500)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -333,12 +594,18 @@ fun PrivacyCenterScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Data Retention Policy", fontWeight = FontWeight.Bold)
+                        Text("Minimum Local Retention Before Cloud Archival", fontWeight = FontWeight.Bold)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf(3 to "3 Days", 7 to "7 Days", 15 to "15 Days", 30 to "30 Days").forEach { (days, label) ->
+                            listOf(
+                                7 to "7 Days",
+                                14 to "14 Days",
+                                30 to "30 Days",
+                                90 to "90 Days",
+                                -1 to "Never"
+                            ).forEach { (days, label) ->
                                 FilterChip(
                                     selected = uiState.dataRetentionDays == days,
                                     onClick = { onSetRetentionDays(days) },
@@ -478,6 +745,19 @@ fun PrivacyCenterScreen(
                 }
             }
         }
+    }
+
+    uiState.decryptedArchivePreview?.let { (title, content) ->
+        AlertDialog(
+            onDismissRequest = onClearDecryptedArchivePreview,
+            title = { Text(title.ifBlank { "Decrypted Cloudflare Archive" }) },
+            text = { Text(content) },
+            confirmButton = {
+                Button(onClick = onClearDecryptedArchivePreview) {
+                    Text("Close")
+                }
+            }
+        )
     }
 
     if (showWipeStepOne) {

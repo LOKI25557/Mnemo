@@ -16,7 +16,11 @@ data class StorageMetricsSnapshot(
     val privateVaultCount: Int,
     val cloudEligibleApprovedCount: Int,
     val availableDeviceStorageBytes: Long,
-    val isLowStorage: Boolean
+    val isLowStorage: Boolean,
+    val archivedCloudBytes: Long = 0L,
+    val reclaimedLocalBytes: Long = 0L,
+    val archivedCloudCount: Int = 0,
+    val pendingCloudUploadCount: Int = 0
 ) {
     val totalMnemoBytes: Long
         get() = generalDbBytes + privateVaultDbBytes + voskModelBytes + cacheBytes
@@ -35,7 +39,11 @@ object DatabaseStorageMetrics {
         generalMemoryCount: Int = 0,
         privateVaultCount: Int = 0,
         embeddingRowCount: Int = 0,
-        cloudEligibleApprovedCount: Int = 0
+        cloudEligibleApprovedCount: Int = 0,
+        archivedCloudBytes: Long = 0L,
+        reclaimedLocalBytes: Long = 0L,
+        archivedCloudCount: Int = 0,
+        pendingCloudUploadCount: Int = 0
     ): StorageMetricsSnapshot {
         val generalBytes = measureDbBundle(context, MnemoDatabase.DATABASE_NAME)
         val vaultBytes = measureDbBundle(context, PrivateVaultDatabase.DATABASE_NAME)
@@ -54,7 +62,11 @@ object DatabaseStorageMetrics {
             privateVaultCount = privateVaultCount,
             cloudEligibleApprovedCount = cloudEligibleApprovedCount,
             availableDeviceStorageBytes = availableBytes,
-            isLowStorage = availableBytes in 1 until LOW_STORAGE_THRESHOLD_BYTES
+            isLowStorage = availableBytes in 1 until LOW_STORAGE_THRESHOLD_BYTES,
+            archivedCloudBytes = archivedCloudBytes,
+            reclaimedLocalBytes = reclaimedLocalBytes,
+            archivedCloudCount = archivedCloudCount,
+            pendingCloudUploadCount = pendingCloudUploadCount
         )
     }
 

@@ -1,6 +1,7 @@
 package com.mnemo.app.feature.bubble
 
 import com.mnemo.app.feature.voice.core.VoiceState
+import com.mnemo.app.feature.voice.stt.VoskModelLoader
 import com.mnemo.core.model.AssistantError
 import com.mnemo.core.model.MemoryItem
 import com.mnemo.core.model.SourceReference
@@ -21,7 +22,21 @@ data class FloatingAssistantUiState(
     val voiceState: VoiceState = VoiceState.IDLE,
     val partialTranscript: String = "",
     val audioLevel: Float = 0f,
-    val micStatusHint: String? = null
+    val micStatusHint: String? = null,
+    val voiceModeLabel: String = "Offline • On-Device",
+    val isCloudVoiceActive: Boolean = false,
+    val modelLoadState: VoskModelLoader.ModelLoadState = VoskModelLoader.ModelLoadState.NOT_LOADED,
+    val modelProfileLabel: String = "en-US",
+    val correctedTranscriptPreview: String? = null,
+    val pendingCorrectionPrompt: String? = null,
+    val pendingCorrectionAlias: String? = null,
+    val pendingCorrectionTarget: String? = null,
+    val pendingCorrectionTargetId: String? = null,
+    val pendingCorrectionPhone: String? = null,
+    val pendingCorrectionContextType: String = "CONTACT",
+    val pendingCorrectionRawQuery: String? = null,
+    val pendingCorrectionRewrittenQuery: String? = null,
+    val isPermissionMissing: Boolean = false
 ) {
     val hasResult: Boolean
         get() = responseMessage != null || error != null

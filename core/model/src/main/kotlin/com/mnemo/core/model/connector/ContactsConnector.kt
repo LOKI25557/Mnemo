@@ -31,4 +31,9 @@ interface ContactsConnector {
      * Places a call (with ACTION_CALL when CALL_PHONE is granted, or opens ACTION_DIAL pre-filled).
      */
     suspend fun placeCall(phoneNumber: String): Boolean = false
+
+    /**
+     * Enumerates authorized contacts up to [limit] for local contextual vocabulary indexing.
+     */
+    suspend fun listAllContacts(limit: Int = 250): List<MemoryItem> = emptyList()
 }

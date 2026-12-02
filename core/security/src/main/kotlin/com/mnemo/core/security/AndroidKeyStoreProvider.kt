@@ -120,7 +120,10 @@ class AndroidKeyStoreProvider : KeyStoreProvider {
     override fun encrypt(plainText: ByteArray): ByteArray =
         encryptWithAlias(KeyStoreProvider.DEFAULT_KEY_ALIAS, plainText)
 
-    override fun encryptWithAlias(alias: String, plainText: ByteArray): ByteArray {
+    override fun encryptWithAlias(alias: String, plainText: ByteArray): ByteArray =
+        encryptWithAliasAad(alias, plainText, ByteArray(0))
+
+    override fun encryptWithAliasAad(alias: String, plainText: ByteArray, aad: ByteArray): ByteArray {
         require(plainText.isNotEmpty()) { "Plaintext to encrypt must not be empty" }
         synchronized(lock) {
             ensureMasterKeyExists(alias)
@@ -129,6 +132,9 @@ class AndroidKeyStoreProvider : KeyStoreProvider {
 
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
+            if (aad.isNotEmpty()) {
+                cipher.updateAAD(aad)
+            }
             val iv = cipher.iv ?: throw IllegalStateException("Cipher failed to generate IV")
             val encrypted = cipher.doFinal(plainText)
 
@@ -143,7 +149,10 @@ class AndroidKeyStoreProvider : KeyStoreProvider {
     override fun decrypt(cipherText: ByteArray): ByteArray =
         decryptWithAlias(KeyStoreProvider.DEFAULT_KEY_ALIAS, cipherText)
 
-    override fun decryptWithAlias(alias: String, cipherText: ByteArray): ByteArray {
+    override fun decryptWithAlias(alias: String, cipherText: ByteArray): ByteArray =
+        decryptWithAliasAad(alias, cipherText, ByteArray(0))
+
+    override fun decryptWithAliasAad(alias: String, cipherText: ByteArray, aad: ByteArray): ByteArray {
         require(cipherText.size > GCM_IV_LENGTH) { "Ciphertext too short to contain IV and auth tag" }
         synchronized(lock) {
             val key = resolveSecretKey(alias)
@@ -157,6 +166,9 @@ class AndroidKeyStoreProvider : KeyStoreProvider {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             val spec = GCMParameterSpec(GCM_TAG_LENGTH, iv)
             cipher.init(Cipher.DECRYPT_MODE, key, spec)
+            if (aad.isNotEmpty()) {
+                cipher.updateAAD(aad)
+            }
             return cipher.doFinal(actualCipherText)
         }
     }

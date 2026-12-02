@@ -13,25 +13,61 @@ class RoomRelationshipMappingRepository(
 ) : RelationshipMappingRepository {
 
     override suspend fun upsertRelationship(mapping: RelationshipMapping) {
+        if (!mapping.confirmedByUser) return
         MnemoDatabase.withOperation {
             dao.upsertRelationship(RelationshipMappingEntity.fromDomainModel(mapping))
         }
     }
 
-    override suspend fun findByAlias(alias: String): RelationshipMapping? =
+    override suspend fun findByAlias(alias: String, accountId: String): RelationshipMapping? =
         MnemoDatabase.withOperation {
-            dao.getRelationshipByKey(RelationshipMappingEntity.normalizeKey(alias))?.toDomainModel()
+            val key = RelationshipMappingEntity.normalizeKey(alias, accountId)
+            dao.getRelationshipByKey(key)?.toDomainModel()
         }
 
-    override suspend fun getAllRelationships(): List<RelationshipMapping> =
+    override suspend fun getAllRelationships(accountId: String): List<RelationshipMapping> =
         MnemoDatabase.withOperation {
-            dao.getAllRelationships().map { it.toDomainModel() }
+            val cleanAccount = RelationshipMappingEntity.normalizeAccountId(accountId)
+            dao.getAllRelationshipsForAccount(cleanAccount).map { it.toDomainModel() }
         }
 
-    override suspend fun deleteRelationship(alias: String): Boolean =
+    override suspend fun getAliasesForContact(contactId: String, accountId: String): List<RelationshipMapping> =
         MnemoDatabase.withOperation {
-            dao.deleteRelationship(RelationshipMappingEntity.normalizeKey(alias)) > 0
+            val cleanAccount = RelationshipMappingEntity.normalizeAccountId(accountId)
+            dao.getAliasesForContact(contactId, cleanAccount).map { it.toDomainModel() }
         }
+
+    override suspend fun renameAlias(oldAlias: String, newAlias: String, accountId: String): Boolean =
+        MnemoDatabase.withOperation {
+            val cleanNew = newAlias.trim()
+            if (cleanNew.isBlank()) return@withOperation false
+            val oldKey = RelationshipMappingEntity.normalizeKey(oldAlias, accountId)
+            val existing = dao.getRelationshipByKey(oldKey) ?: return@withOperation false
+            val updated = existing.copy(
+                aliasKey = RelationshipMappingEntity.normalizeKey(cleanNew, accountId),
+                aliasDisplay = cleanNew,
+                updatedAt = System.currentTimeMillis()
+            )
+            dao.deleteRelationship(oldKey)
+            dao.upsertRelationship(updated)
+            true
+        }
+
+    override suspend fun deleteRelationship(alias: String, accountId: String): Boolean =
+        MnemoDatabase.withOperation {
+            dao.deleteRelationship(RelationshipMappingEntity.normalizeKey(alias, accountId)) > 0
+        }
+
+    override suspend fun resetRelationships(accountId: String): Int =
+        MnemoDatabase.withOperation {
+            dao.deleteRelationshipsForAccount(RelationshipMappingEntity.normalizeAccountId(accountId))
+        }
+
+    override suspend fun incrementUsage(alias: String, accountId: String) {
+        MnemoDatabase.withOperation {
+            dao.incrementUsage(RelationshipMappingEntity.normalizeKey(alias, accountId))
+        }
+    }
 
     override suspend fun upsertPersonAlbum(mapping: PersonAlbumMapping) {
         MnemoDatabase.withOperation {

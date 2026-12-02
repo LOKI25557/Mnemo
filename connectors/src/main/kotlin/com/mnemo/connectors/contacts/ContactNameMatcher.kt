@@ -20,8 +20,8 @@ object ContactNameMatcher {
         setOf("mom", "mommy", "mum", "mummy", "mother", "amma", "maa", "ammi"),
         setOf("bro", "brother", "bhai", "bhaiya", "anna"),
         setOf("sis", "sister", "didi", "akka"),
-        setOf("grandpa", "grandfather", "dada", "dadu", "thatha", "nana"),
-        setOf("grandma", "grandmother", "dadi", "nani", "paati"),
+        setOf("grandpa", "grandfather", "dada", "dadu", "thatha", "nana", "ajja"),
+        setOf("grandma", "grandmother", "dadi", "nani", "paati", "ajji"),
         setOf("wife", "spouse", "hubby", "husband")
     )
 
@@ -74,16 +74,17 @@ object ContactNameMatcher {
     }
 
     /**
-     * Computes a rough phonetic consonant-vowel skeleton tolerant of Vosk STT spellings
-     * (e.g., "dadu", "dadoo", "dad do", "dathu" -> similar skeleton "DD").
+     * Computes a rough Indian-English phonetic skeleton tolerant of Vosk STT spellings
+     * (e.g., "dadu", "the do", "dadoo", "dad do" -> "dadu"; "emma" -> "ama"; "upper" -> "apa").
      */
     fun phoneticSkeleton(raw: String): String {
         var s = normalizeLetters(raw).replace(" ", "")
         if (s.isEmpty()) return ""
         s = s
             .replace("ph", "f")
+            .replace("wh", "v")
             .replace("dh", "d")
-            .replace("th", "t")
+            .replace("th", "d")
             .replace("bh", "b")
             .replace("kh", "k")
             .replace("gh", "g")
@@ -93,15 +94,50 @@ object ContactNameMatcher {
             .replace("q", "k")
             .replace("w", "v")
             .replace("z", "s")
-            .replace(Regex("oo|ou|u+"), "u")
-            .replace(Regex("ee|ea|ie|y+|i+"), "i")
-            .replace(Regex("aa|a+"), "a")
-            .replace(Regex("o+"), "o")
+            .replace(Regex("er$|ar$|or$"), "a")
+            .replace(Regex("oo+|ou"), "U")
+            .replace(Regex("[ou]$"), "U")
+            .replace(Regex("ee+|ea|ie|y+|i+"), "i")
+            .replace("o", "U")
+            .replace("u", "a")
+            .replace(Regex("[ae]+"), "a")
+            .replace("U", "u")
         s = collapseElongation(s)
         val first = s.first()
         val consonants = s.drop(1).filter { it !in charArrayOf('a', 'e', 'i', 'o', 'u', 'h') }
         val result = collapseElongation(first + consonants)
         return result.ifBlank { s }
+    }
+
+    /**
+     * Full vowel-preserving Indian-English phonetic code so "the do" == "dadu", "emma" == "ama", "upper" == "apa".
+     */
+    private fun fullPhoneticForm(raw: String): String {
+        var s = normalizeLetters(raw).replace(" ", "")
+        if (s.isEmpty()) return ""
+        s = s
+            .replace("ph", "f")
+            .replace("wh", "v")
+            .replace("dh", "d")
+            .replace("th", "d")
+            .replace("bh", "b")
+            .replace("kh", "k")
+            .replace("gh", "g")
+            .replace("sh", "s")
+            .replace("ch", "c")
+            .replace("ck", "k")
+            .replace("q", "k")
+            .replace("w", "v")
+            .replace("z", "s")
+            .replace(Regex("er$|ar$|or$"), "a")
+            .replace(Regex("oo+|ou"), "U")
+            .replace(Regex("[ou]$"), "U")
+            .replace(Regex("ee+|ea|ie|y+|i+"), "i")
+            .replace("o", "U")
+            .replace("u", "a")
+            .replace(Regex("[ae]+"), "a")
+            .replace("U", "u")
+        return collapseElongation(s)
     }
 
     fun score(rawQuery: String, rawContactName: String, phoneNumbers: List<String> = emptyList()): Float {
@@ -120,6 +156,12 @@ object ContactNameMatcher {
         // 1. Exact / Compact / Elongation-collapsed full match
         if (nJoined == qJoined || nCompact == qCompact || nCompact == qTrimS) return 1.0f
         if (nCollapsed == qCollapsed && qCollapsed.length >= 2) return 0.96f
+
+        val qFullPhon = fullPhoneticForm(rawQuery)
+        val nFullPhon = fullPhoneticForm(rawContactName)
+        if (qFullPhon.length >= 3 && qFullPhon == nFullPhon) {
+            return 0.90f
+        }
 
         // 1b. Relationship synonym equivalence boost (e.g. query "dad" vs contact named "Appa" / "Father")
         val expandedQueryTerms = expandRelationshipTerms(rawQuery)
@@ -181,19 +223,42 @@ object ContactNameMatcher {
             }
         }
 
-        // 4. Collapsed multi-word Vosk split match ("dad do" -> "daddo" vs "dadu" / "dadoo" -> DD)
+        // 4. Collapsed multi-word Vosk split & phonetic skeleton match ("dad do" / "do the ded" -> "Dadu", "pray we na" -> "Praveena")
         if (queryTokens.size >= 2) {
-            val qCompPhon = phoneticSkeleton(qCollapsed)
-            for (nTok in nameTokens) {
-                val nTokCollapsed = collapseElongation(nTok)
-                val dist = levenshtein(qCollapsed, nTokCollapsed)
-                val maxL = max(qCollapsed.length, nTokCollapsed.length)
-                if (maxL > 0) {
-                    val sim = 1.0f - dist.toFloat() / maxL
-                    bestScore = max(bestScore, sim * 0.90f)
+            val speechFillers = setOf("the", "a", "an", "to", "of")
+            val coreTokens = queryTokens.filter { it !in speechFillers }.ifEmpty { queryTokens }
+            val variants = listOf(qCollapsed, collapseElongation(coreTokens.joinToString("")))
+                .filter { it.isNotBlank() }
+                .distinct()
+            val nPhon = phoneticSkeleton(nCompact)
+
+            for (variant in variants) {
+                val qCompPhon = phoneticSkeleton(variant)
+                for (nTok in nameTokens) {
+                    val nTokCollapsed = collapseElongation(nTok)
+                    val dist = levenshtein(variant, nTokCollapsed)
+                    val maxL = max(variant.length, nTokCollapsed.length)
+                    if (maxL > 0) {
+                        val sim = 1.0f - dist.toFloat() / maxL
+                        bestScore = max(bestScore, sim * 0.90f)
+                    }
+                    val nTokPhon = phoneticSkeleton(nTok)
+                    if (qCompPhon.isNotEmpty() && qCompPhon == nTokPhon) {
+                        val syllableScale = if (variant.length >= 4 && nTokCollapsed.length <= 3) 0.78f else 0.87f
+                        bestScore = max(bestScore, syllableScale)
+                    }
                 }
-                if (qCompPhon.isNotEmpty() && qCompPhon == phoneticSkeleton(nTok)) {
-                    bestScore = max(bestScore, 0.84f)
+                if (qCompPhon.isNotEmpty() && nPhon.isNotEmpty() && qCompPhon.first() == nPhon.first()) {
+                    val phonDist = levenshtein(qCompPhon, nPhon)
+                    val phonMax = max(qCompPhon.length, nPhon.length)
+                    val phonSim = if (phonMax > 0) 1.0f - phonDist.toFloat() / phonMax else 0f
+                    val allSameLeadingStops = qCompPhon.toSet() == nPhon.toSet()
+                    if (allSameLeadingStops && variant.length >= 4 && nCompact.length >= 4) {
+                        bestScore = max(bestScore, 0.85f)
+                    } else if (phonSim >= 0.72f && nPhon.length >= 2) {
+                        val lengthScale = if (nCompact.length < 4 && variant.length >= 4) 0.78f else 0.88f
+                        bestScore = max(bestScore, phonSim * lengthScale)
+                    }
                 }
             }
         }

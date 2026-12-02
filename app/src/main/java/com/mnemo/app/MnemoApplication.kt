@@ -16,6 +16,7 @@ class MnemoApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.startConnectivityModeSync()
         try {
             IndexSyncWorkerContract.schedulePeriodicSync(this)
             IndexSyncWorkerContract.scheduleReminderChecks(this)

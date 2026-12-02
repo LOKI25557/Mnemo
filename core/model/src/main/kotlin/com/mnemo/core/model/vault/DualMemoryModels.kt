@@ -27,7 +27,13 @@ data class TemporaryMemoryRecord(
     val userApprovedForCloud: Boolean = false,
     val syncState: SyncState = SyncState.LOCAL_ONLY,
     val archivedAt: Long? = null,
-    val version: Int = 1
+    val version: Int = 1,
+    val lastContentModifiedAt: Long = createdAt,
+    val classificationConfidence: Float = 0.0f,
+    val privacyPolicyVersion: Int = 2,
+    val archiveEligibleAt: Long = Long.MAX_VALUE,
+    val lastSyncAttemptAt: Long? = null,
+    val retryCount: Int = 0
 ) {
     init {
         require(id.isNotBlank()) { "TemporaryMemoryRecord id must not be blank" }
@@ -83,7 +89,8 @@ interface PrivateVaultRepository {
 }
 
 /**
- * User-confirmed local relationship alias mapping (e.g. "dad" / "dadu" -> Contact).
+ * User-confirmed local relationship or speech-correction alias mapping (e.g. "the do" -> Contact "Dadu").
+ * Isolated per [accountId] inside the encrypted local SQLCipher database and never uploaded externally.
  */
 data class RelationshipMapping(
     val alias: String,
@@ -91,8 +98,18 @@ data class RelationshipMapping(
     val contactName: String,
     val phoneNumber: String? = null,
     val confirmedByUser: Boolean = true,
-    val updatedAt: Long = System.currentTimeMillis()
-)
+    val updatedAt: Long = System.currentTimeMillis(),
+    val accountId: String = DEFAULT_ACCOUNT_ID,
+    val contextType: String = CONTEXT_CONTACT,
+    val usageCount: Int = 1
+) {
+    companion object {
+        const val DEFAULT_ACCOUNT_ID = "default"
+        const val CONTEXT_CONTACT = "CONTACT"
+        const val CONTEXT_APP = "APP"
+        const val CONTEXT_GENERAL = "GENERAL"
+    }
+}
 
 /**
  * User-defined person-to-album mapping for intelligent media retrieval.
@@ -106,9 +123,17 @@ data class PersonAlbumMapping(
 
 interface RelationshipMappingRepository {
     suspend fun upsertRelationship(mapping: RelationshipMapping)
-    suspend fun findByAlias(alias: String): RelationshipMapping?
-    suspend fun getAllRelationships(): List<RelationshipMapping>
-    suspend fun deleteRelationship(alias: String): Boolean
+    suspend fun findByAlias(alias: String, accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID): RelationshipMapping?
+    suspend fun getAllRelationships(accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID): List<RelationshipMapping>
+    suspend fun getAliasesForContact(contactId: String, accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID): List<RelationshipMapping>
+    suspend fun renameAlias(
+        oldAlias: String,
+        newAlias: String,
+        accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID
+    ): Boolean
+    suspend fun deleteRelationship(alias: String, accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID): Boolean
+    suspend fun resetRelationships(accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID): Int
+    suspend fun incrementUsage(alias: String, accountId: String = RelationshipMapping.DEFAULT_ACCOUNT_ID)
 
     suspend fun upsertPersonAlbum(mapping: PersonAlbumMapping)
     suspend fun findAlbumsForAlias(alias: String): List<PersonAlbumMapping>

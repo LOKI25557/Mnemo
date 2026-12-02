@@ -18,9 +18,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.FilterChip
@@ -35,16 +37,21 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mnemo.app.BuildConfig
+import com.mnemo.app.ui.components.OnlineOfflineMaterialSwitch
 
 @Composable
 fun SettingsScreen(
     prefsState: AppPreferencesState,
+    isOnlineSwitchActive: Boolean = false,
+    onToggleOnlineMode: (Boolean) -> Unit = {},
+    onEditProfile: () -> Unit = {},
     onSetTheme: (preferDark: Boolean, followSystem: Boolean) -> Unit,
     onNavigateToDataSources: () -> Unit,
     onNavigateToVoiceSettings: () -> Unit,
     onNavigateToPrivacyCenter: () -> Unit,
     onNavigateToVoiceStudio: () -> Unit,
     onNavigateToDiagnostics: () -> Unit,
+    onNavigateToObservability: () -> Unit = {},
     onReplayOnboarding: () -> Unit
 ) {
     LazyColumn(
@@ -53,21 +60,50 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column {
-                Text(
-                    text = "Control\nCenter",
-                    style = MaterialTheme.typography.displaySmall
-                )
-                Text(
-                    text = if (BuildConfig.IS_HYBRID_FLAVOR) {
-                        "Mnemo Hybrid · ElevenLabs Priority + Encrypted Vault"
-                    } else {
-                        "Mnemo Offline · Strictly On-Device"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "Control Center",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isOnlineSwitchActive) {
+                            "Online Mode · ElevenLabs & Encrypted Vault"
+                        } else {
+                            "Offline Mode · Strictly On-Device"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                OnlineOfflineMaterialSwitch(
+                    isOnline = isOnlineSwitchActive,
+                    onCheckedChange = onToggleOnlineMode
                 )
             }
+        }
+
+        item {
+            val nick = prefsState.userNickname.ifBlank { "Set your nickname" }
+            val detail = buildString {
+                if (prefsState.userPhoneNumber.isNotBlank()) append(prefsState.userPhoneNumber)
+                if (prefsState.userEmail.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(prefsState.userEmail)
+                }
+                if (isEmpty()) append("Tap to configure phone, email & assistant nickname")
+            }
+            SettingsNavBentoCard(
+                icon = Icons.Default.Badge,
+                title = "Profile · $nick",
+                subtitle = detail,
+                onClick = onEditProfile
+            )
         }
 
         item {
@@ -130,6 +166,15 @@ fun SettingsScreen(
                 title = "System Diagnostics & Health",
                 subtitle = "Database ciphertext inspection, Keystore probe, RAM & Speech status",
                 onClick = onNavigateToDiagnostics
+            )
+        }
+
+        item {
+            SettingsNavBentoCard(
+                icon = Icons.Default.QueryStats,
+                title = "Application Observability Dashboard",
+                subtitle = "Real-time RPM, P95 latency, error rate, local offline logs & Cloudflare UI",
+                onClick = onNavigateToObservability
             )
         }
 

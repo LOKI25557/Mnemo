@@ -58,9 +58,13 @@ class AndroidFilesConnector(
                 effectiveExtensions.forEach { selectionArgs.add("%.$it") }
             }
 
-            if (query.isNotBlank() && !query.equals("pdf", ignoreCase = true) && !query.equals("files", ignoreCase = true)) {
-                selectionParts.add("${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?")
-                selectionArgs.add("%$query%")
+            val keywordTokens = cleanSearchTokens(query)
+            if (keywordTokens.isNotEmpty()) {
+                val kwClauses = keywordTokens.take(4).joinToString(" OR ") {
+                    "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
+                }
+                selectionParts.add("($kwClauses)")
+                keywordTokens.take(4).forEach { selectionArgs.add("%$it%") }
             }
 
             val selection = if (selectionParts.isNotEmpty()) selectionParts.joinToString(" AND ") else null
@@ -352,13 +356,20 @@ class AndroidFilesConnector(
 
     private fun matchesFilter(file: File, query: String, extensions: List<String>?): Boolean {
         if (!file.isFile) return false
-        val cleanQuery = query.removePrefix("find").removePrefix("my").removePrefix("downloaded").trim()
-        val matchesName = cleanQuery.isBlank() ||
-            cleanQuery.equals("pdf", ignoreCase = true) ||
-            cleanQuery.equals("files", ignoreCase = true) ||
-            file.name.contains(cleanQuery, ignoreCase = true)
+        val keywordTokens = cleanSearchTokens(query)
+        val matchesName = keywordTokens.isEmpty() ||
+            keywordTokens.any { tok -> file.name.contains(tok, ignoreCase = true) }
         val matchesExt = extensions == null || extensions.any { file.extension.equals(it, ignoreCase = true) }
         return matchesName && matchesExt
+    }
+
+    private fun cleanSearchTokens(query: String): List<String> {
+        val stop = setOf("find", "show", "fetch", "search", "get", "my", "the", "a", "an", "downloaded", "imported", "file", "files", "document", "documents", "doc", "docs", "pdf", "folder", "folders")
+        return query.lowercase(Locale.ROOT)
+            .split(Regex("[^\\p{L}\\p{N}_]+"))
+            .map { it.trim() }
+            .filter { it.length >= 2 && it !in stop }
+            .distinct()
     }
 
     private fun formatFileSize(bytes: Long): String {

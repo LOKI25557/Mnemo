@@ -49,21 +49,19 @@ class FindContactTool(
             )
         }
 
-        val sources = items.take(4).map {
-            SourceReference(
-                sourceType = DataSourceType.CONTACT,
-                title = it.title,
-                sourceUri = it.sourceUri,
-                snippet = it.content
-            )
-        }
-
         // Single unambiguous result
         if (items.size == 1) {
             val top = items.first()
             return AssistantResult.success(
                 message = "Found ${top.title}:\n${top.content}",
-                sources = sources,
+                sources = listOf(
+                    SourceReference(
+                        sourceType = DataSourceType.CONTACT,
+                        title = top.title,
+                        sourceUri = top.sourceUri,
+                        snippet = top.content
+                    )
+                ),
                 data = items
             )
         }
@@ -73,19 +71,24 @@ class FindContactTool(
             item.metadata["matchScore"]?.toFloatOrNull()?.let { s -> item to s }
         }.sortedByDescending { it.second }
 
-        val rankedItems = if (connectorScored.isNotEmpty()) {
-            connectorScored.map { it.first }
+        val fuzzyScored = fuzzyMatchEngine.matchAndRankMultiField(
+            query = query,
+            items = items,
+            minScoreThreshold = 0.35f,
+            fieldSelectors = mapOf(
+                "name" to { it.title },
+                "details" to { it.content }
+            )
+        ).map { it.item to it.score }
+
+        val rankedScored = if (connectorScored.size >= 2) {
+            connectorScored
+        } else if (fuzzyScored.isNotEmpty()) {
+            fuzzyScored
         } else {
-            fuzzyMatchEngine.matchAndRankMultiField(
-                query = query,
-                items = items,
-                minScoreThreshold = 0.35f,
-                fieldSelectors = mapOf(
-                    "name" to { it.title },
-                    "details" to { it.content }
-                )
-            ).map { it.item }.ifEmpty { items }
+            items.map { it to 0.5f }
         }
+        val rankedItems = rankedScored.map { it.first }
 
         val isAmbiguous = if (connectorScored.size >= 2) {
             (connectorScored[0].second - connectorScored[1].second) < 0.06f && connectorScored[1].second >= 0.78f
@@ -96,38 +99,63 @@ class FindContactTool(
                 minScoreThreshold = 0.35f,
                 fieldSelectors = mapOf("name" to { it.title }, "details" to { it.content })
             )
-            fuzzyMatchEngine.isAmbiguous(fuzzyResults, ambiguityMargin = 0.08f)
+            fuzzyMatchEngine.isAmbiguous(fuzzyResults, ambiguityMargin = 0.08f) &&
+                !rankedItems.first().title.equals(query, ignoreCase = true)
+        }
+
+        val sources = rankedItems.take(12).map {
+            SourceReference(
+                sourceType = DataSourceType.CONTACT,
+                title = it.title,
+                sourceUri = it.sourceUri,
+                snippet = it.content
+            )
         }
 
         return if (isAmbiguous) {
-            val options = rankedItems.take(4).mapIndexed { idx, item ->
+            val options = rankedItems.take(6).mapIndexed { idx, item ->
                 "${idx + 1}. ${item.title}\n   ${item.content}"
             }.joinToString("\n\n")
 
             AssistantResult.confirmationRequired(
                 message = "I found multiple contacts matching '$query'. Which one did you mean?\n\n$options",
                 sources = sources,
-                data = rankedItems
+                data = rankedItems.take(12)
             )
         } else {
             val top = rankedItems.first()
-            if (rankedItems.size == 1 || (connectorScored.size >= 2 && connectorScored[0].second >= 0.90f && (connectorScored[0].second - connectorScored[1].second) >= 0.06f)) {
+            val topScore = rankedScored.firstOrNull()?.second ?: 0f
+            val secondScore = rankedScored.getOrNull(1)?.second ?: 0f
+            val hasClearPrimary = top.title.equals(query, ignoreCase = true) ||
+                (rankedScored.size >= 2 && topScore >= 0.90f && (topScore - secondScore) >= 0.06f)
+
+            if (rankedItems.size == 1) {
                 AssistantResult.success(
                     message = "Found ${top.title}:\n${top.content}",
                     sources = sources.take(1),
                     data = listOf(top)
                 )
+            } else if (hasClearPrimary) {
+                val similar = rankedItems.drop(1).take(6)
+                val similarText = similar.joinToString("\n") { item ->
+                    "• ${item.title}: ${item.content}"
+                }
+                AssistantResult.success(
+                    message = "Found ${top.title}:\n${top.content}\n\nSimilar contacts (${similar.size}):\n$similarText",
+                    sources = sources,
+                    data = rankedItems.take(12)
+                )
             } else {
                 val message = buildString {
-                    append("Found ${rankedItems.size} matching contacts for '$query':\n\n")
-                    rankedItems.take(4).forEachIndexed { index, item ->
+                    append("Found ${rankedItems.size} matching & similar contacts for '$query':\n\n")
+                    rankedItems.take(8).forEachIndexed { index, item ->
                         append("${index + 1}. ${item.title}\n   ${item.content}\n\n")
                     }
                 }.trim()
                 AssistantResult.success(
                     message = message,
                     sources = sources,
-                    data = rankedItems
+                    data = rankedItems.take(12)
                 )
             }
         }

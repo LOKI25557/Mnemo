@@ -148,11 +148,12 @@ fun MemoryCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            val isCloudApproved = item.metadata["approved_for_future_cloud"] == "true"
+            val isFileSource = item.sourceType == DataSourceType.FILE
+            val isCloudApproved = isFileSource && item.metadata["user_approved_for_cloud"] == "true"
             val syncLabel = when {
-                isCloudApproved -> "PENDING_SYNC (Cloud Not Configured)"
-                item.metadata["sensitivity"]?.equals("INTERNAL", ignoreCase = true) == false -> "LOCAL_ONLY"
-                else -> "NOT_APPROVED"
+                !isFileSource -> "Local Only · Cloud Restricted"
+                isCloudApproved -> "Approved for Encrypted Cloud"
+                else -> "Local Only (Not Approved)"
             }
 
             Row(
@@ -163,43 +164,45 @@ fun MemoryCard(
                 Text(
                     text = "Indexed $formattedDate",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier.weight(1f)
                 )
 
-                if (onToggleCloudApproval != null) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (isCloudApproved) {
-                            Color(0xFFEEF2FF)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isCloudApproved) Color(0xFF5271E8).copy(alpha = 0.35f)
-                            else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier.clickable {
-                            onToggleCloudApproval(item, !isCloudApproved)
-                        }
+                val chipClickable = onToggleCloudApproval != null && isFileSource
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isCloudApproved) {
+                        Color(0xFFEEF2FF)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (isCloudApproved) Color(0xFF5271E8).copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = if (chipClickable) {
+                        Modifier.clickable { onToggleCloudApproval?.invoke(item, !isCloudApproved) }
+                    } else {
+                        Modifier
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isCloudApproved) Icons.Default.CloudDone else Icons.Default.CloudOff,
-                                contentDescription = null,
-                                tint = if (isCloudApproved) Color(0xFF5271E8) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = syncLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isCloudApproved) Color(0xFF5271E8) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = if (isCloudApproved) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                            contentDescription = null,
+                            tint = if (isCloudApproved) Color(0xFF5271E8) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = syncLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isCloudApproved) Color(0xFF5271E8) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

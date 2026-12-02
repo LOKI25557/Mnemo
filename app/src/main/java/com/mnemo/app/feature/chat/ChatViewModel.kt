@@ -11,12 +11,21 @@ import com.mnemo.app.feature.voice.core.VoiceState
 import com.mnemo.app.feature.voice.provider.ConversationalAgentBridge
 import com.mnemo.app.feature.voice.provider.ConversationalConnectionState
 import com.mnemo.app.feature.voice.provider.HybridSpeechRouter
+import com.mnemo.app.feature.voice.provider.NetworkAvailabilityMonitor
+import com.mnemo.app.feature.voice.provider.PrivacyDecision
 import com.mnemo.app.feature.voice.provider.VoiceConsentManager
 import com.mnemo.app.feature.voice.provider.VoiceMode
+import com.mnemo.app.feature.voice.provider.VoicePrivacyGateway
+import com.mnemo.core.model.AssistantResult
 import com.mnemo.core.model.DataSourceType
 import com.mnemo.core.model.MemoryItem
 import com.mnemo.core.model.repository.MemoryRepository
+import com.mnemo.core.model.vault.RelationshipMapping
+import com.mnemo.core.model.vault.RelationshipMappingRepository
 import com.mnemo.intelligence.AssistantEngine
+import com.mnemo.intelligence.voice.ContextualSpeechCorrector
+import com.mnemo.intelligence.voice.ContextualVocabularyBuilder
+import com.mnemo.intelligence.voice.CorrectionDecisionKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,31 +44,77 @@ class ChatViewModel(
     private val hybridSpeechRouter: HybridSpeechRouter? = null,
     private val conversationalAgentBridge: ConversationalAgentBridge? = null,
     private val memoryIngestionPipeline: MemoryIngestionPipeline? = null,
-    private val privacyShield: MnemoPrivacyShield = MnemoPrivacyShield()
+    private val privacyShield: MnemoPrivacyShield = MnemoPrivacyShield(),
+    private val networkAvailabilityMonitor: NetworkAvailabilityMonitor? = null,
+    private val contextualSpeechCorrector: ContextualSpeechCorrector? = null,
+    private val contextualVocabularyBuilder: ContextualVocabularyBuilder? = null,
+    private val relationshipMappingRepository: RelationshipMappingRepository? = null,
+    private val activeAccountIdProvider: () -> String = { RelationshipMapping.DEFAULT_ACCOUNT_ID },
+    private val appPreferencesManager: com.mnemo.app.feature.settings.AppPreferencesManager? = null,
+    private val onlineAssistantFlow: StateFlow<Boolean>? = null,
+    private val onToggleOnlineAssistant: ((Boolean) -> Boolean)? = null
 ) : ViewModel() {
+
+    private val voicePrivacyGateway = VoicePrivacyGateway()
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     private var listeningJob: Job? = null
     private var speakingJob: Job? = null
+    private val seenConvEntryIds = mutableSetOf<String>()
+    private val seenHandoffIds = mutableSetOf<String>()
+    private var lastLocalHandoffQuery: String = ""
+    private var lastLocalSuccessTimestampMs: Long = 0L
 
     init {
+        val initialNick = appPreferencesManager?.state?.value?.userNickname?.trim().orEmpty()
+        val initialGreeting = if (initialNick.isNotBlank()) {
+            "Hi $initialNick! I'm Mnemo — ask away or tap the mic."
+        } else {
+            "Hi! I'm Mnemo — ask away or tap the mic."
+        }
         _uiState.update { state ->
             state.copy(
+                userNickname = initialNick,
+                isOnlineSwitchActive = onlineAssistantFlow?.value ?: false,
                 messages = listOf(
                     ChatMessage(
                         sender = MessageSender.ASSISTANT,
-                        text = "Hello! I am Mnemo, your personal memory assistant. Your memories and queries stay encrypted on this device.\n\n" +
-                            "Ask me about your contacts, calendar, call history, messages, files, or saved memories — by typing or tapping the mic."
+                        text = initialGreeting
                     )
                 ),
                 suggestedFollowUps = listOf(
-                    "What is on my schedule today?",
-                    "Show recent missed calls",
-                    "Search my saved memories"
+                    "Schedule today",
+                    "Missed calls",
+                    "Search memories"
                 )
             )
+        }
+
+        appPreferencesManager?.let { pm ->
+            viewModelScope.launch {
+                pm.state.collect { prefs ->
+                    val nick = prefs.userNickname.trim()
+                    _uiState.update { state ->
+                        val updatedMessages = if (state.messages.size == 1 && state.messages.first().sender == MessageSender.ASSISTANT) {
+                            val g = if (nick.isNotBlank()) "Hi $nick! I'm Mnemo — ask away or tap the mic." else "Hi! I'm Mnemo — ask away or tap the mic."
+                            listOf(state.messages.first().copy(text = g))
+                        } else {
+                            state.messages
+                        }
+                        state.copy(userNickname = nick, messages = updatedMessages)
+                    }
+                }
+            }
+        }
+
+        onlineAssistantFlow?.let { onlineFlow ->
+            viewModelScope.launch {
+                onlineFlow.collect { isOnlineActive ->
+                    _uiState.update { it.copy(isOnlineSwitchActive = isOnlineActive) }
+                }
+            }
         }
 
         voiceManager?.let { vm ->
@@ -85,22 +140,37 @@ class ChatViewModel(
                     }
                 }
             }
+            viewModelScope.launch {
+                vm.modelLoadState.collect { loadState ->
+                    _uiState.update { it.copy(modelLoadState = loadState) }
+                }
+            }
+            viewModelScope.launch {
+                vm.modelLoader.loadedModelInfo.collect { info ->
+                    if (info != null) {
+                        _uiState.update { it.copy(modelProfileLabel = info.profile.displayName) }
+                    }
+                }
+            }
         }
 
         voiceConsentManager?.let { cm ->
             viewModelScope.launch {
                 cm.state.collect { prefs ->
-                    val label = when (prefs.voiceMode) {
-                        VoiceMode.PRIVATE_OFFLINE -> "Offline Voice"
-                        VoiceMode.ENHANCED_ELEVENLABS -> "ElevenLabs Voice"
-                        VoiceMode.CONVERSATIONAL_AGENT -> "ElevenLabs Live Agent"
+                    val isOnline = networkAvailabilityMonitor?.isNetworkAvailable() ?: true
+                    val label = when {
+                        prefs.voiceMode == VoiceMode.PRIVATE_OFFLINE -> "Offline Voice"
+                        !isOnline -> "Offline Voice (No Internet)"
+                        prefs.voiceMode == VoiceMode.ENHANCED_ELEVENLABS -> "ElevenLabs Voice"
+                        prefs.voiceMode == VoiceMode.CONVERSATIONAL_AGENT -> "ElevenLabs Live Agent"
+                        else -> "Offline Voice"
                     }
                     _uiState.update {
                         it.copy(
                             voiceMode = prefs.voiceMode,
                             voiceModeLabel = label,
                             isAutoSpeakEnabled = prefs.autoSpeakResponses,
-                            isCloudVoiceActive = prefs.voiceMode != VoiceMode.PRIVATE_OFFLINE,
+                            isCloudVoiceActive = isOnline && prefs.voiceMode != VoiceMode.PRIVATE_OFFLINE,
                             hasConvAiConsent = prefs.hasConvAiConsent
                         )
                     }
@@ -108,13 +178,57 @@ class ChatViewModel(
             }
         }
 
+        networkAvailabilityMonitor?.let { netMonitor ->
+            viewModelScope.launch {
+                netMonitor.observeNetworkAvailable()
+                    .collect { isOnline ->
+                        val prefs = voiceConsentManager?.state?.value
+                        val mode = prefs?.voiceMode ?: _uiState.value.voiceMode
+                        if (!isOnline && mode != VoiceMode.PRIVATE_OFFLINE) {
+                            _uiState.update { state ->
+                                state.copy(
+                                    isCloudVoiceActive = false,
+                                    voiceModeLabel = "Offline Voice (No Internet)",
+                                    lastFallbackReason = "Internet disconnected — shifted to local voice assistant."
+                                )
+                            }
+                            val connState = conversationalAgentBridge?.sessionState?.value?.connectionState
+                            if (connState != null && connState != ConversationalConnectionState.DISCONNECTED) {
+                                conversationalAgentBridge?.endSession()
+                            }
+                        } else if (isOnline) {
+                            val label = when (mode) {
+                                VoiceMode.PRIVATE_OFFLINE -> "Offline Voice"
+                                VoiceMode.ENHANCED_ELEVENLABS -> "ElevenLabs Voice"
+                                VoiceMode.CONVERSATIONAL_AGENT -> "ElevenLabs Live Agent"
+                            }
+                            _uiState.update { state ->
+                                state.copy(
+                                    isCloudVoiceActive = mode != VoiceMode.PRIVATE_OFFLINE,
+                                    voiceModeLabel = label,
+                                    lastFallbackReason = null
+                                )
+                            }
+                        }
+                    }
+            }
+        }
+
         hybridSpeechRouter?.let { router ->
             viewModelScope.launch {
                 router.routeStatus.collect { status ->
-                    _uiState.update {
-                        it.copy(
-                            isCloudVoiceActive = status.isCloudActive,
-                            voiceModeLabel = status.providerLabel,
+                    val isOnline = networkAvailabilityMonitor?.isNetworkAvailable() ?: true
+                    _uiState.update { state ->
+                        val label = when {
+                            state.voiceMode == VoiceMode.PRIVATE_OFFLINE -> "Offline Voice"
+                            !isOnline -> "Offline Voice (No Internet)"
+                            state.voiceMode == VoiceMode.CONVERSATIONAL_AGENT -> "ElevenLabs Live Agent"
+                            status.fallbackReason == null && state.voiceMode == VoiceMode.ENHANCED_ELEVENLABS && !status.isCloudActive -> "Hybrid Voice"
+                            else -> status.providerLabel
+                        }
+                        state.copy(
+                            isCloudVoiceActive = isOnline && (status.isCloudActive || state.voiceMode != VoiceMode.PRIVATE_OFFLINE),
+                            voiceModeLabel = label,
                             lastFallbackReason = status.fallbackReason
                         )
                     }
@@ -125,7 +239,92 @@ class ChatViewModel(
         conversationalAgentBridge?.let { bridge ->
             viewModelScope.launch {
                 bridge.sessionState.collect { convState ->
-                    _uiState.update { it.copy(conversationalState = convState) }
+                    val isLive = convState.connectionState == ConversationalConnectionState.CONNECTED ||
+                        convState.connectionState == ConversationalConnectionState.CONNECTING
+                    val handoff = convState.latestLocalHandoff
+                    val handoffMessage = if (handoff != null && seenHandoffIds.add(handoff.id)) {
+                        lastLocalHandoffQuery = handoff.query.trim().lowercase(Locale.ROOT)
+                        if (handoff.result.isSuccess && handoff.result.message.isNotBlank()) {
+                            lastLocalSuccessTimestampMs = System.currentTimeMillis()
+                            val spokenSummary = buildCloudSafeSpokenSummary(handoff.result)
+                            bridge.sendContextualUpdate(
+                                "On-device Mnemo fetched and displayed this result on screen. Read these details clearly and concisely in English, and do not say you lack access: $spokenSummary"
+                            )
+                        }
+                        ChatMessage(
+                            sender = MessageSender.ASSISTANT,
+                            text = handoff.result.message,
+                            sources = handoff.result.sources,
+                            dataItems = handoff.result.data,
+                            isError = !handoff.result.isSuccess,
+                            isConfirmationRequired = handoff.result.requiresConfirmation
+                        )
+                    } else null
+
+                    val recentLocalSuccess = (System.currentTimeMillis() - lastLocalSuccessTimestampMs) < 20_000L
+                    val newConvMessages = convState.transcriptEntries
+                        .filter { !it.isTentative && it.text.isNotBlank() && seenConvEntryIds.add(it.id) }
+                        .filterNot { entry ->
+                            !entry.isUser && (recentLocalSuccess || handoffMessage != null) && isAgentCapabilityRefusal(entry.text)
+                        }
+                        .map { entry ->
+                            ChatMessage(
+                                sender = if (entry.isUser) MessageSender.USER else MessageSender.ASSISTANT,
+                                text = entry.text
+                            )
+                        }
+
+                    _uiState.update { state ->
+                        val appended = buildList {
+                            addAll(newConvMessages)
+                            if (handoffMessage != null) add(handoffMessage)
+                        }
+                        state.copy(
+                            conversationalState = convState,
+                            audioLevel = if (isLive) convState.audioLevel else state.audioLevel,
+                            messages = if (appended.isNotEmpty()) state.messages + appended else state.messages
+                        )
+                    }
+
+                    val newUserTexts = newConvMessages.filter { it.sender == MessageSender.USER }.map { it.text }
+                    newUserTexts.lastOrNull()?.let { userQuery ->
+                        val normalized = VoiceManager.normalizeSpokenTranscript(userQuery)
+                        if (normalized.isNotBlank() && normalized.lowercase(Locale.ROOT) != lastLocalHandoffQuery) {
+                            lastLocalHandoffQuery = normalized.lowercase(Locale.ROOT)
+                            viewModelScope.launch {
+                                runCatching { assistantEngine.processQuery(normalized) }.getOrNull()?.let { localRes ->
+                                    if (localRes.isSuccess && localRes.message.isNotBlank()) {
+                                        lastLocalSuccessTimestampMs = System.currentTimeMillis()
+                                        val spokenSummary = buildCloudSafeSpokenSummary(localRes)
+                                        bridge.sendContextualUpdate(
+                                            "On-device Mnemo fetched and displayed this result on screen. Read these details clearly and concisely in English without saying you cannot access contacts, messages, calls, emails, or device data: $spokenSummary"
+                                        )
+                                    }
+                                    val localBubble = ChatMessage(
+                                        sender = MessageSender.ASSISTANT,
+                                        text = localRes.message,
+                                        sources = localRes.sources,
+                                        dataItems = localRes.data,
+                                        isError = !localRes.isSuccess,
+                                        isConfirmationRequired = localRes.requiresConfirmation
+                                    )
+                                    _uiState.update { state ->
+                                        val cleaned = if (localRes.isSuccess && (localRes.data.isNotEmpty() || localRes.sources.isNotEmpty())) {
+                                            state.messages.filterNot { msg ->
+                                                msg.sender == MessageSender.ASSISTANT &&
+                                                    msg.dataItems.isEmpty() &&
+                                                    isAgentCapabilityRefusal(msg.text) &&
+                                                    (System.currentTimeMillis() - msg.timestamp) < 15_000L
+                                            }
+                                        } else {
+                                            state.messages
+                                        }
+                                        state.copy(messages = cleaned + localBubble)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -139,6 +338,25 @@ class ChatViewModel(
         _uiState.update { it.copy(isAutoSpeakEnabled = enabled) }
         if (!enabled) {
             stopSpeaking()
+        }
+    }
+
+    fun toggleOnlineMode(enableOnline: Boolean) {
+        val result = onToggleOnlineAssistant?.invoke(enableOnline) ?: false
+        if (enableOnline && !result) {
+            _uiState.update {
+                it.copy(
+                    isOnlineSwitchActive = false,
+                    errorMessage = "Internet connection unavailable — running Offline Voice Assistant."
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    isOnlineSwitchActive = result,
+                    errorMessage = null
+                )
+            }
         }
     }
 
@@ -180,7 +398,12 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 if (isGreeting(rawQuery)) {
-                    val reply = "Hello! I am Mnemo, your private personal memory assistant. How can I help you today?"
+                    val nick = _uiState.value.userNickname.trim()
+                    val reply = if (nick.isNotBlank()) {
+                        "Hi $nick! I'm Mnemo, your private assistant. How can I help?"
+                    } else {
+                        "Hi! I'm Mnemo, your private assistant. How can I help?"
+                    }
                     val greetingMessage = ChatMessage(
                         sender = MessageSender.ASSISTANT,
                         text = reply
@@ -336,10 +559,12 @@ class ChatViewModel(
 
     fun startVoiceListening() {
         val prefs = voiceConsentManager?.state?.value
-        if (prefs?.voiceMode == VoiceMode.CONVERSATIONAL_AGENT &&
+        val isOnline = networkAvailabilityMonitor?.isNetworkAvailable() ?: true
+        val useConvAgent = prefs?.voiceMode == VoiceMode.CONVERSATIONAL_AGENT &&
             prefs.hasConvAiConsent &&
             _uiState.value.conversationalState.isSupportedInFlavor
-        ) {
+
+        if (useConvAgent && isOnline && conversationalAgentBridge?.isAvailable() == true) {
             val connState = _uiState.value.conversationalState.connectionState
             if (connState == ConversationalConnectionState.CONNECTED ||
                 connState == ConversationalConnectionState.CONNECTING
@@ -356,7 +581,14 @@ class ChatViewModel(
         speakingJob?.cancel()
         vm.stopSpeaking()
 
-        _uiState.update { it.copy(errorMessage = null, partialTranscript = "") }
+        _uiState.update {
+            it.copy(
+                errorMessage = null,
+                partialTranscript = "",
+                correctedTranscriptPreview = null,
+                pendingSpeechCorrection = null
+            )
+        }
 
         listeningJob = viewModelScope.launch {
             // Mutual exclusion: never capture mic simultaneously with ElevenLabs Conversational AI
@@ -370,10 +602,9 @@ class ChatViewModel(
                     latestTranscript = current
                     _uiState.update { it.copy(partialTranscript = vm.partialTranscript.value.ifBlank { event.text }) }
                 }
-                val finalQuery = latestTranscript.ifBlank { vm.finalTranscript.value }.trim()
-                if (finalQuery.isNotBlank()) {
-                    submitQueryInternal(finalQuery, speakResponse = true)
-                }
+                val rawQuery = latestTranscript.ifBlank { vm.finalTranscript.value }.trim()
+                val alts = vm.latestAlternatives.value
+                handleSpokenTranscript(rawQuery, alts)
             } catch (_: CancellationException) {
                 // User cancelled listening
             } catch (e: Exception) {
@@ -397,6 +628,36 @@ class ChatViewModel(
     }
 
     fun startConversationalAgent(textOnly: Boolean = false) {
+        if (networkAvailabilityMonitor?.isNetworkAvailable() == false) {
+            _uiState.update {
+                it.copy(
+                    isCloudVoiceActive = false,
+                    voiceModeLabel = "Offline Voice (No Internet)",
+                    lastFallbackReason = "No internet connection — using local offline voice assistant."
+                )
+            }
+            if (!textOnly) {
+                val vm = voiceManager ?: return
+                listeningJob?.cancel()
+                speakingJob?.cancel()
+                vm.stopSpeaking()
+                listeningJob = viewModelScope.launch {
+                    var latestTranscript = ""
+                    try {
+                        vm.startListeningEvents().collect { event ->
+                            latestTranscript = vm.finalTranscript.value.ifBlank { event.text }
+                            _uiState.update { it.copy(partialTranscript = vm.partialTranscript.value.ifBlank { event.text }) }
+                        }
+                        val rawQuery = latestTranscript.ifBlank { vm.finalTranscript.value }.trim()
+                        handleSpokenTranscript(rawQuery, vm.latestAlternatives.value)
+                    } catch (_: CancellationException) {
+                    } catch (e: Exception) {
+                        _uiState.update { it.copy(errorMessage = e.message ?: "Offline voice failed.") }
+                    }
+                }
+            }
+            return
+        }
         val bridge = conversationalAgentBridge ?: return
         listeningJob?.cancel()
         listeningJob = null
@@ -436,7 +697,7 @@ class ChatViewModel(
         viewModelScope.launch {
             if (job != null && job.isActive) {
                 vm.requestFinishListening()
-                val completed = kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                val completed = kotlinx.coroutines.withTimeoutOrNull(16_000L) {
                     job.join()
                     true
                 } ?: false
@@ -447,11 +708,138 @@ class ChatViewModel(
                 job.cancel()
             }
             listeningJob = null
-            val transcript = vm.stopListening()
-            if (transcript.isNotBlank()) {
-                submitQueryInternal(transcript, speakResponse = true)
+            val rawTranscript = vm.stopListening()
+            handleSpokenTranscript(rawTranscript, vm.latestAlternatives.value)
+        }
+    }
+
+    fun retryVoiceListening() {
+        _uiState.update {
+            it.copy(
+                errorMessage = null,
+                correctedTranscriptPreview = null,
+                pendingSpeechCorrection = null
+            )
+        }
+        startVoiceListening()
+    }
+
+    fun confirmPendingSpeechCorrection() {
+        val pending = _uiState.value.pendingSpeechCorrection ?: return
+        val candidate = pending.selectedCandidate
+        val alias = pending.extractedEntity
+        viewModelScope.launch {
+            if (candidate != null && !alias.isNullOrBlank() && relationshipMappingRepository != null) {
+                runCatching {
+                    relationshipMappingRepository.upsertRelationship(
+                        RelationshipMapping(
+                            alias = alias,
+                            contactId = candidate.targetId,
+                            contactName = candidate.targetLabel,
+                            phoneNumber = candidate.phoneNumber,
+                            confirmedByUser = true,
+                            accountId = activeAccountIdProvider(),
+                            contextType = candidate.contextType
+                        )
+                    )
+                    contextualVocabularyBuilder?.invalidateAliases()
+                }
+            }
+            val rewritten = if (candidate != null && !alias.isNullOrBlank()) {
+                val escaped = Regex.escape(alias)
+                pending.correctedTranscript.replaceFirst(Regex("(?i)\\b$escaped\\b"), candidate.targetLabel)
             } else {
-                _uiState.update { it.copy(partialTranscript = "") }
+                pending.correctedTranscript
+            }
+            _uiState.update {
+                it.copy(
+                    pendingSpeechCorrection = null,
+                    correctedTranscriptPreview = "\"${pending.rawTranscript}\" -> \"$rewritten\""
+                )
+            }
+            submitQueryInternal(rewritten, speakResponse = true)
+        }
+    }
+
+    fun rejectPendingSpeechCorrection() {
+        val pending = _uiState.value.pendingSpeechCorrection ?: return
+        _uiState.update {
+            it.copy(
+                pendingSpeechCorrection = null,
+                correctedTranscriptPreview = null
+            )
+        }
+        submitQueryInternal(pending.rawTranscript, speakResponse = true)
+    }
+
+    fun dismissPendingSpeechCorrection() {
+        _uiState.update {
+            it.copy(
+                pendingSpeechCorrection = null,
+                correctedTranscriptPreview = null
+            )
+        }
+    }
+
+    private suspend fun handleSpokenTranscript(rawTranscript: String, alternatives: List<String>) {
+        val trimmedRaw = rawTranscript.trim()
+        if (trimmedRaw.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    partialTranscript = "",
+                    correctedTranscriptPreview = null,
+                    errorMessage = "No speech detected. Tap the mic and speak clearly."
+                )
+            }
+            return
+        }
+
+        val corrector = contextualSpeechCorrector
+        val vocabBuilder = contextualVocabularyBuilder
+        if (corrector == null || vocabBuilder == null) {
+            val normalized = VoiceManager.normalizeSpokenTranscript(trimmedRaw)
+            submitQueryInternal(normalized, speakResponse = true)
+            return
+        }
+
+        val vocab = vocabBuilder.getSnapshot(accountId = activeAccountIdProvider())
+        val correction = corrector.correct(trimmedRaw, vocab, alternatives)
+        when (correction.decision) {
+            CorrectionDecisionKind.AUTO_APPLIED -> {
+                _uiState.update {
+                    it.copy(
+                        partialTranscript = "",
+                        correctedTranscriptPreview = "\"${correction.rawTranscript}\" -> \"${correction.correctedTranscript}\"",
+                        pendingSpeechCorrection = null
+                    )
+                }
+                submitQueryInternal(correction.correctedTranscript, speakResponse = true)
+            }
+            CorrectionDecisionKind.NEEDS_CONFIRMATION -> {
+                _uiState.update {
+                    it.copy(
+                        partialTranscript = "",
+                        correctedTranscriptPreview = "Heard \"${correction.rawTranscript}\"",
+                        pendingSpeechCorrection = correction
+                    )
+                }
+                val prompt = correction.confirmationPrompt
+                if (_uiState.value.isAutoSpeakEnabled && !prompt.isNullOrBlank()) {
+                    speakTextInternal(prompt)
+                }
+            }
+            CorrectionDecisionKind.UNCHANGED -> {
+                val normalized = VoiceManager.normalizeSpokenTranscript(correction.correctedTranscript)
+                _uiState.update {
+                    it.copy(
+                        partialTranscript = "",
+                        correctedTranscriptPreview = if (!normalized.equals(trimmedRaw, ignoreCase = true)) {
+                            "\"$trimmedRaw\" -> \"$normalized\""
+                        } else null,
+                        pendingSpeechCorrection = null
+                    )
+                }
+                submitQueryInternal(normalized, speakResponse = true)
             }
         }
     }
@@ -463,6 +851,7 @@ class ChatViewModel(
         speakingJob = null
         viewModelScope.launch {
             voiceManager?.stopAll()
+            conversationalAgentBridge?.endSession()
             _uiState.update { it.copy(partialTranscript = "") }
         }
     }
@@ -593,6 +982,44 @@ class ChatViewModel(
             voiceManager?.stopAll()
             conversationalAgentBridge?.endSession()
         }
+    }
+
+    private fun buildCloudSafeSpokenSummary(result: AssistantResult): String {
+        val raw = result.message.trim()
+        if (raw.isBlank()) return "Requested details are now visible on your screen."
+        val redacted = raw
+            .replace(Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""), "email shown on screen")
+            .replace(Regex("""\+?\d[\d\-\s().]{6,}\d"""), "number shown on screen")
+            .replace(Regex("""[•\n]+"""), ". ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val eval = privacyShield.evaluate(text = redacted)
+        if (eval.containsCriticalSecret ||
+            voicePrivacyGateway.evaluateTextSensitivity(redacted) is PrivacyDecision.Blocked
+        ) {
+            val count = result.data.size.coerceAtLeast(1)
+            return "Mnemo found $count private result(s) and displayed them securely on your screen."
+        }
+        return redacted.take(420)
+    }
+
+    private fun isAgentCapabilityRefusal(text: String): Boolean {
+        val lower = text.lowercase(Locale.ROOT)
+        return lower.contains("don't have the ability") ||
+            lower.contains("do not have the ability") ||
+            lower.contains("don't have access") ||
+            lower.contains("do not have access") ||
+            lower.contains("can't access") ||
+            lower.contains("cannot access") ||
+            lower.contains("can't summarize") ||
+            lower.contains("cannot summarize") ||
+            lower.contains("cannot make phone calls") ||
+            lower.contains("unable to make") ||
+            lower.contains("unable to access") ||
+            lower.contains("need to use your phone") ||
+            lower.contains("control your device") ||
+            lower.contains("couldn't fetch") ||
+            lower.contains("could not fetch")
     }
 
     private fun isGreeting(query: String): Boolean {

@@ -224,7 +224,45 @@ class FuzzyMatchEngine {
             return MatchEvaluation(finalFuzzyScore, MatchKind.FUZZY_EDIT_DISTANCE, explanation)
         }
 
+        // 10. Phonetic offline STT fallback (handles split spoken mishearings like "do the ded" -> "Dadu")
+        if (qLower.length >= 3) {
+            val speechFillers = setOf("the", "a", "an", "to", "of")
+            val qCompact = queryTokens.filter { it !in speechFillers }.ifEmpty { queryTokens }.joinToString("")
+            val qPhon = phoneticKey(qCompact)
+            if (qPhon.length >= 2) {
+                for (token in targetTokens) {
+                    val tPhon = phoneticKey(token)
+                    if (tPhon.length >= 2 && qPhon.first() == tPhon.first()) {
+                        val pDist = computeDamerauLevenshtein(qPhon, tPhon)
+                        val pMax = max(qPhon.length, tPhon.length)
+                        val pSim = 1.0f - pDist.toFloat() / pMax.toFloat()
+                        if (pSim >= 0.72f || (qPhon.toSet() == tPhon.toSet() && token.length >= 4 && qCompact.length >= 4)) {
+                            val phonScore = max(0.58f, pSim * 0.78f)
+                            return MatchEvaluation(
+                                phonScore,
+                                MatchKind.FUZZY_EDIT_DISTANCE,
+                                "Phonetic offline speech match on '$token'"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         return MatchEvaluation(0.0f, MatchKind.NONE, "No match")
+    }
+
+    private fun phoneticKey(raw: String): String {
+        val letters = raw.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+        if (letters.isEmpty()) return ""
+        val collapsed = buildString {
+            for (ch in letters) {
+                if (isEmpty() || last() != ch) append(ch)
+            }
+        }
+        val first = collapsed.first()
+        val consonants = collapsed.drop(1).filter { it !in charArrayOf('a', 'e', 'i', 'o', 'u', 'h') }
+        return (first + consonants)
     }
 
     /**

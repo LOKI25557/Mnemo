@@ -24,6 +24,9 @@ data class HomeUiState(
     val voiceState: VoiceState = VoiceState.IDLE,
     val audioLevel: Float = 0f,
     val isHybridFlavor: Boolean = false,
+    val isOnlineSwitchActive: Boolean = false,
+    val userNickname: String = "",
+    val statusNotice: String? = null,
     val isEncrypted: Boolean = true,
     val isFloatingBubbleActive: Boolean = false,
     val hasOverlayPermission: Boolean = false

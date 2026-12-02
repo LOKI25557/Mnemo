@@ -85,21 +85,6 @@ fun MessageInputField(
                         )
                     }
                 },
-                trailingIcon = {
-                    if (inputText.isBlank()) {
-                        IconButton(
-                            onClick = onVoiceInputClick,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isListening) Icons.Default.Stop else Icons.Default.Mic,
-                                contentDescription = if (isListening) "Stop listening" else "Start listening",
-                                tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(24.dp),
                 colors = OutlinedTextFieldDefaults.colors(

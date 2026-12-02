@@ -1,5 +1,6 @@
 package com.mnemo.app.feature.voice.provider
 
+import com.mnemo.core.model.AssistantResult
 import kotlinx.coroutines.flow.StateFlow
 
 enum class ConversationalConnectionState {
@@ -24,6 +25,12 @@ data class ConversationalTranscriptEntry(
     val toolInvoked: String? = null
 )
 
+data class LocalHandoffEvent(
+    val id: String,
+    val query: String,
+    val result: AssistantResult
+)
+
 data class ConversationalSessionState(
     val isSupportedInFlavor: Boolean = false,
     val connectionState: ConversationalConnectionState = ConversationalConnectionState.DISCONNECTED,
@@ -33,6 +40,7 @@ data class ConversationalSessionState(
     val audioLevel: Float = 0f,
     val lastToolCallSummary: String? = null,
     val transcriptEntries: List<ConversationalTranscriptEntry> = emptyList(),
+    val latestLocalHandoff: LocalHandoffEvent? = null,
     val errorMessage: String? = null
 )
 
@@ -50,6 +58,7 @@ interface ConversationalAgentBridge {
     suspend fun toggleMute()
     suspend fun setMuted(muted: Boolean)
     fun sendTextMessage(message: String)
+    fun sendContextualUpdate(context: String) {}
     fun clearTranscript()
     fun clearError()
 }

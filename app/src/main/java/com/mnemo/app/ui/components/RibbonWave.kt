@@ -140,8 +140,8 @@ fun RibbonWave(
                     waveTime += dt * speedMultiplier
 
                     val targetLevel = when (latestMode) {
-                        VoiceUiMode.IDLE -> 0.05f + 0.02f * sin(waveTime * 1.5f)
-                        VoiceUiMode.LISTENING -> latestLevel.coerceIn(0.04f, 1f)
+                        VoiceUiMode.IDLE -> 0f
+                        VoiceUiMode.LISTENING -> if (latestLevel > 0.01f) latestLevel.coerceIn(0f, 1f) else 0f
                         VoiceUiMode.THINKING -> 0.18f + 0.08f * sin(waveTime * 2.0f)
                         VoiceUiMode.SPEAKING -> 0.25f + 0.20f * abs(sin(waveTime * 3.0f))
                     }

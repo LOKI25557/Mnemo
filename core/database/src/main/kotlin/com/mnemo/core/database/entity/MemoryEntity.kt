@@ -80,7 +80,25 @@ data class MemoryEntity(
     val archivedAt: Long? = null,
 
     @ColumnInfo(name = "version")
-    val version: Int = 1
+    val version: Int = 1,
+
+    @ColumnInfo(name = "last_content_modified_at")
+    val lastContentModifiedAt: Long = timestamp,
+
+    @ColumnInfo(name = "classification_confidence")
+    val classificationConfidence: Float = 0.0f,
+
+    @ColumnInfo(name = "privacy_policy_version")
+    val privacyPolicyVersion: Int = 2,
+
+    @ColumnInfo(name = "archive_eligible_at")
+    val archiveEligibleAt: Long = Long.MAX_VALUE,
+
+    @ColumnInfo(name = "last_sync_attempt_at")
+    val lastSyncAttemptAt: Long? = null,
+
+    @ColumnInfo(name = "retry_count")
+    val retryCount: Int = 0
 ) {
     fun toDomainModel(): MemoryItem {
         return MemoryItem(
@@ -125,7 +143,13 @@ data class MemoryEntity(
             userApprovedForCloud = userApprovedForCloud,
             syncState = SyncState.fromStorageName(syncState),
             archivedAt = archivedAt,
-            version = version
+            version = version,
+            lastContentModifiedAt = if (lastContentModifiedAt > 0L) lastContentModifiedAt else timestamp,
+            classificationConfidence = classificationConfidence,
+            privacyPolicyVersion = privacyPolicyVersion,
+            archiveEligibleAt = archiveEligibleAt,
+            lastSyncAttemptAt = lastSyncAttemptAt,
+            retryCount = retryCount
         )
     }
 
@@ -154,6 +178,17 @@ data class MemoryEntity(
             val hash = meta["content_hash"]?.takeIf { it.isNotBlank() }
                 ?: computeHash(item.sourceType.name, item.title, item.content)
 
+            val lastModified = meta["last_content_modified_at"]?.toLongOrNull() ?: item.timestamp
+            val defaultEligibleAt = if (cloudEligible && userApproved) {
+                meta["archive_eligible_at"]?.toLongOrNull()
+                    ?: (maxOf(item.timestamp, lastModified) + 7L * 24L * 60L * 60L * 1000L)
+            } else {
+                Long.MAX_VALUE
+            }
+            val confidence = meta["classification_confidence"]?.toFloatOrNull()
+                ?: if (level == SensitivityLevel.UNKNOWN) 0.0f else 0.95f
+            val policyVer = meta["privacy_policy_version"]?.toIntOrNull() ?: 2
+
             return MemoryEntity(
                 id = item.id,
                 sourceType = item.sourceType.name,
@@ -167,12 +202,20 @@ data class MemoryEntity(
                 lastAccessedAt = meta["last_accessed_at"]?.toLongOrNull() ?: item.indexedAt,
                 sensitivityLevel = level.name,
                 contentHash = hash,
-                retentionEligible = meta["retention_eligible"] != "false" && meta["favorite"] != "true",
+                retentionEligible = meta["retention_eligible"] != "false" &&
+                    meta["favorite"] != "true" &&
+                    meta["pinned"] != "true",
                 cloudEligible = cloudEligible,
                 userApprovedForCloud = userApproved,
                 syncState = syncState.name,
                 archivedAt = null,
-                version = meta["version"]?.toIntOrNull() ?: 1
+                version = meta["version"]?.toIntOrNull() ?: 1,
+                lastContentModifiedAt = lastModified,
+                classificationConfidence = confidence,
+                privacyPolicyVersion = policyVer,
+                archiveEligibleAt = defaultEligibleAt,
+                lastSyncAttemptAt = null,
+                retryCount = 0
             )
         }
     }

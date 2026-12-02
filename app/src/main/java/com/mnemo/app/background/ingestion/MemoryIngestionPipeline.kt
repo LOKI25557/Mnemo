@@ -13,6 +13,7 @@ import com.mnemo.core.model.MemoryItem
 import com.mnemo.core.model.connector.CalendarConnector
 import com.mnemo.core.model.connector.CallLogConnector
 import com.mnemo.core.model.connector.ContactsConnector
+import com.mnemo.core.model.connector.EmailConnector
 import com.mnemo.core.model.connector.FilesConnector
 import com.mnemo.core.model.privacy.PrivacyAction
 import com.mnemo.core.model.privacy.SensitivityLevel
@@ -49,17 +50,22 @@ class MemoryIngestionPipeline(
     private val calendarConnector: CalendarConnector? = null,
     private val callLogConnector: CallLogConnector? = null,
     private val filesConnector: FilesConnector? = null,
+    private val emailConnector: EmailConnector? = null,
     private val auditLogger: AuditLogger? = null,
     private val onItemsIndexed: (suspend (List<MemoryItem>) -> Unit)? = null
 ) {
 
     suspend fun ingestItems(items: List<MemoryItem>, sourceType: DataSourceType, action: String): Int {
         if (items.isEmpty()) return 0
+        val tWall = System.currentTimeMillis()
+        val tNanos = System.nanoTime()
 
         val generalItems = mutableListOf<MemoryItem>()
         val privateRecords = mutableListOf<PrivateVaultRecord>()
         var discardedCritical = 0
 
+        val classStartWall = System.currentTimeMillis()
+        val classStartNanos = System.nanoTime()
         for (item in items) {
             val evaluation = privacyShield.evaluateMemoryItem(item)
             val hash = item.metadata["content_hash"]?.takeIf { it.isNotBlank() }
@@ -102,11 +108,15 @@ class MemoryIngestionPipeline(
                     }
                 }
                 PrivacyAction.STORE_TEMPORARY_LOCAL -> {
-                    val approved = evaluation.allowCloudArchive &&
-                        evaluation.sensitivityLevel == SensitivityLevel.CLOUD_ELIGIBLE
+                    val approved = item.sourceType == DataSourceType.FILE &&
+                        evaluation.allowCloudArchive &&
+                        evaluation.sensitivityLevel == SensitivityLevel.CLOUD_ELIGIBLE &&
+                        evaluation.classificationConfidence >= 0.80f
                     generalItems += item.copy(
                         metadata = item.metadata + mapOf(
                             "sensitivity_level" to evaluation.sensitivityLevel.name,
+                            "classification_confidence" to evaluation.classificationConfidence.toString(),
+                            "privacy_policy_version" to evaluation.privacyPolicyVersion.toString(),
                             "cloud_eligible" to evaluation.allowCloudArchive.toString(),
                             "user_approved_for_cloud" to approved.toString(),
                             "sync_state" to if (approved) SyncState.LOCAL_ONLY.name else SyncState.NOT_APPROVED.name,
@@ -117,6 +127,14 @@ class MemoryIngestionPipeline(
             }
         }
 
+        com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+            operationName = "PRIVACY_CLASSIFICATION",
+            eventType = com.mnemo.core.model.telemetry.TelemetryEventType.LOCAL_OPERATION,
+            startedAtWallMs = classStartWall,
+            startedNanos = classStartNanos,
+            success = true
+        )
+
         if (privateRecords.isNotEmpty()) {
             privateVaultRepository?.insertAll(privateRecords)
         }
@@ -126,6 +144,13 @@ class MemoryIngestionPipeline(
         }
 
         val acceptedTotal = generalItems.size + privateRecords.size
+        com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+            operationName = "LOCAL_MEMORY_SAVE",
+            eventType = com.mnemo.core.model.telemetry.TelemetryEventType.LOCAL_OPERATION,
+            startedAtWallMs = tWall,
+            startedNanos = tNanos,
+            success = true
+        )
         auditLogger?.logAccess(
             sourceType = sourceType,
             action = action,
@@ -194,6 +219,29 @@ class MemoryIngestionPipeline(
         if (androidFiles != null && context != null) {
             updateConnectorSyncState("files", enabled = true, now = now)
             syncedSources.add("files")
+        }
+
+        // 5. Read-only Gmail messages (stored strictly in Private Vault via PrivacyShield CONFIDENTIAL)
+        val gmail = emailConnector
+        if (gmail != null && gmail.isAvailableInBuild() && gmail.isAuthorized()) {
+            val gWall = System.currentTimeMillis()
+            val gNanos = System.nanoTime()
+            val emailOutcome = runCatching { gmail.getRecentEmails(limit = 25) }
+            val emails = emailOutcome.getOrDefault(emptyList())
+            com.mnemo.core.model.telemetry.MnemoTelemetry.record(
+                operationName = "GMAIL_SYNC",
+                eventType = com.mnemo.core.model.telemetry.TelemetryEventType.HTTP_REQUEST,
+                startedAtWallMs = gWall,
+                startedNanos = gNanos,
+                success = emailOutcome.isSuccess,
+                httpStatus = if (emailOutcome.isSuccess) 200 else null,
+                errorCategory = emailOutcome.exceptionOrNull()?.javaClass?.simpleName ?: "NONE"
+            )
+            if (emails.isNotEmpty()) {
+                totalIndexed += ingestItems(emails.map { it.toMemoryItem() }, DataSourceType.EMAIL, "SYNC_GMAIL")
+                syncedSources.add("gmail")
+                updateConnectorSyncState("gmail", enabled = true, now = now)
+            }
         }
 
         return SyncResultSummary(
