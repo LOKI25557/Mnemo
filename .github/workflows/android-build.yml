@@ -35,31 +35,100 @@ jobs:
       - name: Grant Execute Permission to Gradlew
         run: chmod +x gradlew
 
-      - name: Validate Offline Security (No INTERNET Permission)
+      - name: Validate Base Manifest & Offline Merged Manifest Security
         run: |
-          echo "Auditing AndroidManifest for prohibited INTERNET permission..."
-          if grep -rn "android.permission.INTERNET" app/src/main/AndroidManifest.xml; then
-            echo "SECURITY VIOLATION: android.permission.INTERNET found in AndroidManifest.xml!"
+          echo "Auditing base AndroidManifest for prohibited INTERNET permission..."
+          if grep -rnE '<uses-permission[^>]*android\.permission\.INTERNET' app/src/main/AndroidManifest.xml; then
+            echo "SECURITY VIOLATION: android.permission.INTERNET found in base AndroidManifest.xml!"
             exit 1
           fi
-          echo "Audit passed: Zero network permissions requested."
+          ./gradlew :app:processOfflineDebugMainManifest :app:generateHybridDebugBuildConfig --stacktrace
+          BUILD_ROOT="${LOCALAPPDATA:-$HOME/AppData/Local}/MnemoBuild"
+          OFFLINE_MANIFEST="$BUILD_ROOT/app/intermediates/merged_manifest/offlineDebug/processOfflineDebugMainManifest/AndroidManifest.xml"
+          echo "Auditing merged Offline manifest: $OFFLINE_MANIFEST"
+          if grep -rnE '<uses-permission[^>]*android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)' "$OFFLINE_MANIFEST"; then
+            echo "SECURITY VIOLATION: Network permission leaked into Offline merged manifest!"
+            exit 1
+          fi
+          HYBRID_BC="$BUILD_ROOT/app/generated/source/buildConfig/hybrid/debug/com/mnemo/app/BuildConfig.java"
+          echo "Auditing Hybrid BuildConfig for zero baked ElevenLabs secrets..."
+          grep -q 'ELEVENLABS_API_KEY = ""' "$HYBRID_BC"
+          grep -q 'ELEVENLABS_PROXY_TOKEN = ""' "$HYBRID_BC"
+          echo "Audit passed: Zero network permissions in Offline build and zero baked secrets in Hybrid build."
 
       - name: Run Unit Tests
-        run: ./gradlew test --stacktrace
+        run: |
+          ./gradlew \
+            :core:model:test \
+            :core:security:testDebugUnitTest \
+            :core:database:testDebugUnitTest \
+            :connectors:testDebugUnitTest \
+            :intelligence:testDebugUnitTest \
+            :app:testOfflineDebugUnitTest \
+            :app:testHybridDebugUnitTest \
+            --stacktrace
 
-      - name: Assemble Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Assemble Offline & Hybrid Debug APKs
+        run: ./gradlew :app:assembleOfflineDebug :app:assembleHybridDebug --stacktrace
+
+      - name: Collect Test Reports & APKs
+        if: always()
+        run: |
+          BUILD_ROOT="${LOCALAPPDATA:-$HOME/AppData/Local}/MnemoBuild"
+          mkdir -p ci-artifacts/tests ci-artifacts/apk
+          for dir in "$BUILD_ROOT"/*/reports/tests; do
+            if [ -d "$dir" ]; then
+              mod=$(basename "$(dirname "$(dirname "$dir")")")
+              cp -r "$dir" "ci-artifacts/tests/$mod"
+            fi
+          done
+          if [ -f "$BUILD_ROOT/app/outputs/apk/offline/debug/app-offline-debug.apk" ]; then
+            cp "$BUILD_ROOT/app/outputs/apk/offline/debug/app-offline-debug.apk" ci-artifacts/apk/Mnemo-offline-debug.apk
+          fi
+          if [ -f "$BUILD_ROOT/app/outputs/apk/hybrid/debug/app-hybrid-debug.apk" ]; then
+            cp "$BUILD_ROOT/app/outputs/apk/hybrid/debug/app-hybrid-debug.apk" ci-artifacts/apk/Mnemo.apk
+          fi
 
       - name: Upload Test Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-reports
-          path: '**/build/reports/tests/'
+          path: ci-artifacts/tests/
+          if-no-files-found: ignore
 
-      - name: Upload Debug APK
+      - name: Upload Debug APKs
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: mnemo-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: mnemo-debug-apks
+          path: ci-artifacts/apk/
+
+  cloudflare-worker-tests:
+    name: Cloudflare Worker Typecheck & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cloudflare
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: cloudflare/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Typecheck & Run Worker Tests
+        run: |
+          npm run typecheck
+          npm test
+          npx wrangler d1 migrations apply mnemo-metadata --local
+          npx wrangler deploy --dry-run
